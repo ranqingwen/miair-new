@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 from pathlib import Path
 
@@ -71,23 +72,41 @@ class AirPlayReceiver:
 
     async def _spawn(self, binary: str | None = None) -> None:
         binary = binary or self._binary()
-        args = [
-            binary, "-o", "stdout",
-            "-a", self.speaker["name"],
-            "--port", str(self.port),
-        ]
-        extra = (Path(self.cfg.data_dir) / "shairport.args")
-        if extra.exists():
-            args.extend(x for x in extra.read_text(encoding="utf-8").split() if x)
+        args = self._args(binary)
 
         log.info("启动 AirPlay 接收器: %s", " ".join(args))
         self.proc = await asyncio.create_subprocess_exec(
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=self._env(),
         )
         self._task = asyncio.create_task(self._pump())
         asyncio.create_task(self._drain_stderr())
+
+    def _args(self, binary: str | None = None) -> list[str]:
+        args = [
+            binary or self._binary(), "-o", "stdout",
+            "-a", self.speaker["name"],
+            "--port", str(self.port),
+        ]
+        extra = (Path(self.cfg.data_dir) / "shairport.args")
+        if extra.exists():
+            args.extend(x for x in extra.read_text(encoding="utf-8").split() if x)
+        return args
+
+    def model(self) -> str:
+        """AirPlay 广播里报的型号，控制点（Music Assistant 等）显示成「厂商 / 型号」。
+
+        shairport-sync 把 am= 和 /info 的 model 都取自编译进二进制的 config.model
+        （默认 "ShairportSync"），上游没给配置项，所以镜像构建时打了一行补丁让它读
+        环境变量；没打上补丁的镜像会忽略这个变量，只是继续显示默认值。
+        """
+        hw = str(self.speaker.get("hardware") or "").strip()
+        return f"Xiaomi {hw}" if hw else "Xiaomi Speaker"
+
+    def _env(self) -> dict[str, str]:
+        return {**os.environ, "SHAIRPORT_MODEL": self.model()}
 
     async def _drain_stderr(self) -> None:
         assert self.proc and self.proc.stderr

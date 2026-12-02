@@ -91,6 +91,8 @@ docker compose up -d --build  # 首次构建 1~3 分钟
 
 构建时加 `BUILD_SHAIRPORT=1`（compose 的 `build.args` 或 `--build-arg`）会从源码编译 `shairport-sync`，确保带 stdout 后端，多花 2~3 分钟。GHCR 上的镜像为了兼容 arm64 用的是发行版包，缺后端时「系统状态」页会直接提示。
 
+顺带一个只有源码编译版才有的好处：构建脚本会给 shairport-sync 打一行补丁，让 AirPlay 广播的型号读环境变量，于是控制点里显示的是音箱真实型号（`Xiaomi L15A`）而不是默认的 `ShairportSync`。发行版包没有这行补丁，型号仍是默认值。
+
 ## 🧩 更多部署方式（NAS / 可视化工具 / 命令行通用）
 
 只要环境里有 Docker（或 Docker Compose），把上面的 yaml 存成 `docker-compose.yml`、改好账号密码即可：
@@ -364,6 +366,19 @@ docker compose up -d
 **有「已开始拉流」但还是没声音**
 音箱拿到文件但解不动：把该音箱的段长调到 30 秒以上，或在音箱设置里把播放接口切成 `url`（`player_play_url`）兼容模式。
 
+**Music Assistant 里 AirPlay 那条显示「AirPlay / ShairportSync」，能显示成小爱真实型号吗**
+可以，但**必须用源码编译版镜像**（`BUILD_SHAIRPORT=1`）。原因：AirPlay 广播里的型号（`am=` TXT 字段和 `/info` 的 `model`）是 shairport-sync 编译进二进制的常量 `config.model`，上游没有开放配置项。镜像构建时会自动给源码打一行补丁，让它改读环境变量 `SHAIRPORT_MODEL`，本项目按每台音箱的硬件代号传值：
+
+| 音箱 | DLNA（本来就对） | AirPlay（打补丁后） |
+| --- | --- | --- |
+| 客厅（L15A） | `Xiaomi / L15A` | `AirPlay / Xiaomi L15A` |
+| 次卧（LX06） | `Xiaomi / LX06` | `AirPlay / Xiaomi LX06` |
+
+- 硬件代号取自米家设备列表里的 `hardware` 字段（添加音箱时已经存下来了），不同型号自然不同
+- 前面的「`AirPlay`」是 Music Assistant 给 AirPlay provider 的固定标签，改不了；DLNA 那边的「`Xiaomi`」来自我们自己的设备描述
+- 用 apt 包（`BUILD_SHAIRPORT=0`）时这行补丁不生效，型号仍是 `ShairportSync`，其它功能不受影响
+- 换完镜像后，MA 里那条是旧记录，删掉重新搜一次才会显示新型号
+
 **AirPlay 设备时有时无 / 反复断开**
 看日志有没有「shairport-sync 输出已结束，N 秒后重启接收器」。反复出现说明该版本的 stdout 后端在会话结束时关了管道；项目会自动重启，但连续多次就换源码编译版（`BUILD_SHAIRPORT=1`），并确认容器内 avahi 起来了（`MIAIR_MDNS=1`）。
 
@@ -477,6 +492,7 @@ python tests/test_pause.py          # 暂停判定 / 停止 / 续播段裁剪
 python tests/test_pause_native.py   # 原生暂停 / 原位续播 / 固件不认 pause 时降级
 python tests/test_interrupt.py      # 被打断续播：状态判定 / 重试 / 放弃 / 反压 / 不抢用户暂停
 python tests/test_settings.py       # 网页设置层：校验 / 覆盖环境变量 / 每台音箱开关落库与广播
+python tests/test_airplay_args.py   # AirPlay 广播参数：服务名 / 端口 / 型号（Xiaomi L15A）
 python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误码文案 / serviceToken 刷新与落盘 / 设备列表回落
 python tests/test_dlna_e2e.py       # 需 ffmpeg：真拉流→编码→切段→假音箱真的来 GET→暂停/Seek/Stop
 python tests/test_e2e_encoder.py    # 需 ffmpeg：喂 PCM 出段，校验时长与合规
