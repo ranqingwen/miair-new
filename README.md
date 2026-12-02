@@ -434,7 +434,7 @@ python tests/test_pause.py          # 暂停判定 / 停止 / 续播段裁剪
 python tests/test_pause_native.py   # 原生暂停 / 原位续播 / 固件不认 pause 时降级
 python tests/test_interrupt.py      # 被打断续播：状态判定 / 重试 / 放弃 / 反压 / 不抢用户暂停
 python tests/test_settings.py       # 网页设置层：校验 / 覆盖环境变量 / 每台音箱开关落库与广播
-python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误码文案 / serviceToken 刷新与落盘
+python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误码文案 / serviceToken 刷新与落盘 / 设备列表回落
 python tests/test_dlna_e2e.py       # 需 ffmpeg：真拉流→编码→切段→假音箱真的来 GET→暂停/Seek/Stop
 python tests/test_e2e_encoder.py    # 需 ffmpeg：喂 PCM 出段，校验时长与合规
 python tests/shot_states.py         # 需 playwright：截四种状态 + 亮暗主题到 tests/.shots

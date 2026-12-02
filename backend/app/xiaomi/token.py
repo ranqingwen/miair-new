@@ -70,10 +70,12 @@ async def exchange_service_token(
         cookies["cUserId"] = c_user_id
 
     url = f"{ACCOUNT}/pass/serviceLogin?sid={sid}&_json=true"
+    new_pass_token = ""
     try:
         async with session.get(url, headers=headers, cookies=cookies,
                                timeout=timeout) as r:
             status, body = r.status, await r.text()
+            new_pass_token = _cookie(r, "passToken")
     except Exception as exc:  # 网络/DNS/证书
         raise TokenError(f"请求 account.xiaomi.com 失败：{_clip(exc)}")
 
@@ -102,16 +104,31 @@ async def exchange_service_token(
         ) as r:
             status = r.status
             await r.read()
-            cookie = r.cookies.get("serviceToken")
+            cookie = _cookie(r, "serviceToken")
+            new_pass_token = new_pass_token or _cookie(r, "passToken")
     except Exception as exc:
         raise TokenError(f"换取 serviceToken 失败：{_clip(exc)}")
 
-    token = getattr(cookie, "value", cookie)
+    token = cookie
     if not token:
         raise TokenError(f"小米没有下发 serviceToken（HTTP {status}），登录态可能已过期")
 
-    return {
+    out = {
         "ssecurity": ssecurity,
         "serviceToken": str(token),
         "userId": str(data.get("userId") or user_id),
     }
+    if new_pass_token:
+        # 小米有时会轮换 passToken，落盘新的，下次重启还能用
+        out["passToken"] = new_pass_token
+    return out
+
+
+def _cookie(resp, name: str) -> str:
+    """从 Set-Cookie 取一个值；aiohttp 的 Morsel 和字符串都兼容。"""
+    try:
+        ck = resp.cookies.get(name)
+    except Exception:
+        return ""
+    value = getattr(ck, "value", ck)
+    return "" if not value or value == "EXPIRED" else str(value)

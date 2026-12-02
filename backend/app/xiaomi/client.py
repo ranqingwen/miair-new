@@ -76,7 +76,13 @@ class XiaomiClient:
             self.mina = self._service(account)
             await self._after_login()
 
-    async def _service(self, account: Any) -> Any:
+    def _service(self, account: Any) -> Any:
+        """MiNAService 的构造函数是同步的。
+
+        这里曾经写成 `async def`，于是拿到的是 coroutine 而不是服务对象，
+        第一次 `await self.mina.device_list()` 就会炸成
+        `'coroutine' object has no attribute 'device_list'`。
+        """
         from miservice import MiNAService
 
         return MiNAService(account)
@@ -123,6 +129,9 @@ class XiaomiClient:
         token["micoapi"] = [info["ssecurity"], info["serviceToken"]]
         if info.get("userId"):
             token["userId"] = info["userId"]
+        if info.get("passToken"):
+            # 小米可能轮换 passToken，跟上，不然下次重启就废了
+            token["passToken"] = info["passToken"]
         self._write_token(token)
         return token
 
@@ -193,12 +202,10 @@ class XiaomiClient:
     async def devices(self) -> list[dict]:
         if self.mina is None:
             raise XiaomiError("尚未登录小米账号")
-        try:
-            raw = await asyncio.wait_for(self.mina.device_list(), timeout=20)
-        except asyncio.TimeoutError:
-            raise XiaomiError("获取设备列表超时，请检查网络能否访问 api2.mina.mi.com")
-        except Exception as exc:
-            raise XiaomiError(f"获取设备列表失败: {exc}")
+        raw = await self._device_list(0)
+        if not raw:
+            # 不同账号在 master=0 / master=1 下的列表不一样（trackferry 也是这么兜的）
+            raw = await self._device_list(1)
         if not raw:
             raise XiaomiError("设备列表为空，账号可能未绑定音箱")
         out = []
@@ -214,6 +221,15 @@ class XiaomiClient:
                 }
             )
         return out
+
+    async def _device_list(self, master: int) -> list[dict]:
+        try:
+            raw = await asyncio.wait_for(self.mina.device_list(master), timeout=20)
+        except asyncio.TimeoutError:
+            raise XiaomiError("获取设备列表超时，请检查网络能否访问 api2.mina.mi.com")
+        except Exception as exc:
+            raise XiaomiError(f"获取设备列表失败: {exc}")
+        return raw or []
 
     # ------------------------------------------------ 播放控制
     async def _ubus(self, device_id: str, method: str, payload: dict) -> dict:

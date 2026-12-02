@@ -81,18 +81,21 @@ class FakeAccount:
 
 
 class FakeMina:
-    def __init__(self, devices=None, fail_times=0):
+    def __init__(self, devices=None, fail_times=0, only_master=None):
         self.devices = devices if devices is not None else [
             {"deviceID": "123456", "name": "客厅音响", "hardware": "L15A", "model": "x"}
         ]
         self.fail_times = fail_times
+        self.only_master = only_master      # 只在这个 master 下返回列表
         self.calls = 0
 
-    async def device_list(self):
+    async def device_list(self, master=0):
         self.calls += 1
         if self.fail_times:
             self.fail_times -= 1
             raise RuntimeError("401 unauthorized")
+        if self.only_master is not None and master != self.only_master:
+            return []
         return self.devices
 
 
@@ -245,12 +248,110 @@ def test_adopt_token():
             check("抛 XiaomiError 且带原因", "serviceToken" in str(exc), str(exc))
 
 
+def test_real_service_not_coroutine():
+    """回归测试：_service 必须是同步函数。
+
+    曾经写成 `async def _service()`，调用处没 await，于是 mina 是个 coroutine 对象，
+    真机上表现为「扫码成功，但换取播放凭据失败：获取设备列表失败:
+    'coroutine' object has no attribute 'device_list'」。
+    之前这里把 _service 整个 stub 掉了，所以测试全绿而线上必挂。
+    """
+    print("[8] _service 返回服务对象，而不是 coroutine")
+    import types
+
+    import app.xiaomi.client as client_mod
+
+    class StubMiNAService:
+        def __init__(self, account):
+            self.account = account
+            self.calls = 0
+
+        async def device_list(self, master=0):
+            self.calls += 1
+            return [{"deviceID": "123456", "name": "客厅音箱",
+                     "hardware": "L15A", "model": "xiaomi.wifispeaker.l15a"}]
+
+    saved = sys.modules.get("miservice")
+    sys.modules["miservice"] = types.SimpleNamespace(MiNAService=StubMiNAService)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "mi.token").write_text(json.dumps(
+                {"deviceId": "b" * 32, "userId": "42", "passToken": "PT"}), encoding="utf-8")
+            c = XiaomiClient(tmp)
+
+            async def fake_account(username: str = "", password: str = ""):
+                return FakeAccount({"userId": "42", "micoapi": ["SSEC", "SVC"]})
+
+            c._build_account = fake_account          # type: ignore[assignment]
+            c._session = FakeSession(
+                FakeResp(body=login_body()),
+                FakeResp(body="", cookies={"serviceToken": FakeCookie("SVC")}),
+            )
+
+            # 关键：不 stub _service，走真实实现
+            service = c._service(c._account or FakeAccount())
+            check("_service 不是 coroutine", not asyncio.iscoroutine(service), repr(service))
+            check("_service 有 device_list", hasattr(service, "device_list"))
+            check("_service 是同步函数",
+                  not asyncio.iscoroutinefunction(getattr(client_mod.XiaomiClient, "_service")))
+
+            ok = asyncio.run(c.login_from_token())
+            check("登录成功", ok is True, c.last_error)
+            devices = asyncio.run(c.devices())
+            check("取到设备列表", len(devices) == 1 and devices[0]["hardware"] == "L15A", str(devices))
+            check("mina 是服务对象", isinstance(c.mina, StubMiNAService), repr(c.mina))
+    finally:
+        if saved is None:
+            sys.modules.pop("miservice", None)
+        else:
+            sys.modules["miservice"] = saved
+
+
+def test_pass_token_rotation():
+    print("[9] passToken 轮换：小米换了就跟着存")
+    s = FakeSession(
+        FakeResp(body=login_body(), cookies={"passToken": FakeCookie("PT-NEW")}),
+        FakeResp(body="", cookies={"serviceToken": FakeCookie("SVC")}),
+    )
+    info = asyncio.run(exchange_service_token(
+        s, pass_token="PT", user_id="42", device_id="a" * 32))
+    check("带出新 passToken", info.get("passToken") == "PT-NEW", str(info))
+
+    s = FakeSession(
+        FakeResp(body=login_body(), cookies={"passToken": FakeCookie("EXPIRED")}),
+        FakeResp(body="", cookies={"serviceToken": FakeCookie("SVC")}),
+    )
+    info = asyncio.run(exchange_service_token(
+        s, pass_token="PT", user_id="42", device_id="a" * 32))
+    check("EXPIRED 不覆盖", "passToken" not in info, str(info))
+
+
+def test_device_list_master_fallback():
+    print("[10] master=0 为空时回落 master=1")
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        (tmp / "mi.token").write_text(json.dumps(
+            {"deviceId": "b" * 32, "userId": "42", "passToken": "PT",
+             "micoapi": ["SSEC", "TOK"]}), encoding="utf-8")
+        c = make_client(tmp)
+        mina = FakeMina(only_master=1)
+        c._service = lambda account: mina      # type: ignore[assignment]
+        c._session = FakeSession()             # 已有 micoapi，不会真的换票
+        ok = asyncio.run(c.login_from_token())
+        check("回落成功", ok is True, c.last_error)
+        check("先 0 再 1，共两次", mina.calls == 2, str(mina.calls))
+
+
 if __name__ == "__main__":
     test_exchange_ok()
     test_exchange_errors()
     test_login_from_token()
     test_login_failure_keeps_token()
     test_adopt_token()
+    test_real_service_not_coroutine()
+    test_pass_token_rotation()
+    test_device_list_master_fallback()
     print("\n" + "=" * 42)
     print(f"通过 {PASS} 项，失败 {FAIL} 项")
     print("全部通过" if not FAIL else "有失败项")
