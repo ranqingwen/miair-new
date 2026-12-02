@@ -210,6 +210,12 @@ class AirPlayReceiver:
             self.error = str(exc)
             log.warning("AirPlay 接收异常: %s", exc)
         finally:
+            # 先等进程真正退完，否则 returncode 还是 None，日志里会打出「退出码 None」
+            if proc.returncode is None:
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=2)
+                except Exception:
+                    pass
             await self._finish_session()
             if not self._closing:
                 self._note_exit(proc)

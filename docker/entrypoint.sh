@@ -27,14 +27,22 @@ if [ "${MIAIR_MDNS:-1}" = "1" ] && command -v avahi-daemon >/dev/null 2>&1; then
 
     if avahi-daemon --check >/dev/null 2>&1; then
         echo "[entrypoint] avahi-daemon 已在运行"
-    elif avahi-daemon --no-chroot --daemonize 2>/tmp/avahi.err; then
-        echo "[entrypoint] avahi-daemon 已启动"
     else
-        echo "[entrypoint] avahi-daemon 启动失败：$(head -n 2 /tmp/avahi.err 2>/dev/null | tr '\n' ' ')"
-        echo "[entrypoint] 没有它 shairport-sync 会在启动后立刻退出，AirPlay 在手机上搜不到。"
-        echo "[entrypoint] 处理办法见 README「AirPlay 搜不到 / shairport 反复重启」："
-        echo "[entrypoint]   · 宿主已跑 avahi：把 /run/dbus 挂进容器，让 shairport 用宿主的 avahi"
-        echo "[entrypoint]   · 或者 BUILD_SHAIRPORT=1 重建镜像，内置 mDNS 兜底，不再依赖 avahi"
+        # 注意：--daemonize 模式下报错进 syslog，stderr 是空的，查不到原因。
+        # 这里用前台模式丢后台跑，失败原因会原样落进 /tmp/avahi.log。
+        avahi-daemon --no-chroot >/tmp/avahi.log 2>&1 &
+        sleep 1
+        if avahi-daemon --check >/dev/null 2>&1; then
+            echo "[entrypoint] avahi-daemon 已启动"
+        else
+            echo "[entrypoint] avahi-daemon 启动失败，原因："
+            sed 's/^/[entrypoint]   /' /tmp/avahi.log 2>/dev/null | head -n 6
+            echo "[entrypoint] 没有它 shairport-sync 会在启动后立刻退出，AirPlay 在手机上搜不到。"
+            echo "[entrypoint] 对号入座："
+            echo "[entrypoint]   · Address already in use → 宿主已有 avahi 占 5353：挂 /run/dbus 用宿主的，"
+            echo "[entrypoint]     或 BUILD_SHAIRPORT=1 重建镜像（内置 mDNS，完全不需要 avahi）"
+            echo "[entrypoint]   · 其它报错把上面几行发出来看"
+        fi
     fi
 fi
 

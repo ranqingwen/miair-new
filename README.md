@@ -400,7 +400,9 @@ WARN miair.airplay: 可能的原因：端口被别的进程占着：多半还有
 | 日志关键字 | 原因 | 处理 |
 | --- | --- | --- |
 | `Address already in use` / `Could not bind` | 7100 起被占：还有另一份实例（旧目录起的容器、NAS 上那份） | `docker ps -a --filter name=miair` 看有没有两个，`docker compose ls -a` 看有几个项目，把多余的 `down` 掉 |
-| `avahi` / `dbus` / `mDNS` / `Could not establish mDNS advertisement` | 容器里 mDNS 没起来，设备广播不出去 | 确认 `MIAIR_MDNS=1`；宿主已跑 avahi 时把宿主 `/run/dbus` 挂进容器；或直接 `BUILD_SHAIRPORT=1` 重建（见下） |
+| `couldn't create avahi client: Daemon not running` | dbus 通了，但 **avahi-daemon 进程没起来**（这是容器里最常见的一种） | 看 entrypoint 打出的 avahi 报错：多半是宿主已有 avahi 占了 5353 → 挂 `/run/dbus` 用宿主的，或 `BUILD_SHAIRPORT=1` 重建（见下） |
+| `dbus` 相关 / `Could not acquire` | dbus 没起来或权限不对 | 确认 `MIAIR_MDNS=1`；entrypoint 现在会补 machine-id 并打印 dbus 的真实报错 |
+| `avahi` / `mDNS` / `Could not establish mDNS advertisement` | 容器里 mDNS 底座整体没起来，设备广播不出去 | 同上两条；或直接 `BUILD_SHAIRPORT=1` 重建（见下） |
 | `Invalid output` / `output device` | 这个 shairport-sync 没编译 stdout 后端（发行版包常见） | `BUILD_SHAIRPORT=1` 重建镜像 |
 | 什么都没有就退出 | 二进制跑不起来（缺库 / 架构不符） | 「系统状态」页会直接写「shairport-sync 无法运行（退出码 …）」 |
 
@@ -409,6 +411,8 @@ WARN miair.airplay: 可能的原因：端口被别的进程占着：多半还有
 ```bash
 docker compose exec miair-new shairport-sync -o stdout -a 测试 --port 7199 -v
 ```
+
+avahi 本身的报错也一样：**别用 `--daemonize` 去试**，那个模式把报错转去 syslog，stderr 是空的。entrypoint 已经改成前台模式拉起并把原因打出来，重跑 `docker compose up -d` 后看 `docker compose logs | grep entrypoint` 即可。
 
 重建时**加一个参数**就同时解决 mDNS 和型号两件事：
 
