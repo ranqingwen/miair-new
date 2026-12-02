@@ -263,17 +263,37 @@ async def test_dlna_per_speaker() -> None:
           and m.renderers["a"].udn not in m.ssdp.byebye_udns,
           str(m.ssdp.byebye_udns))
 
+    m.retired.clear()                        # 模拟容器重启：名单丢了
+    r = await m.byebye_all()
+    check("重启后也能按 UDN 重算补喊下线",
+          r["retired"] == 1 and m.ssdp.byebye_udns[-3:] == [udn_b] * 3, str(r))
+
     rows[0]["name"] = "客厅新名"
     await m.refresh(rebuild=True)
     check("改名后 friendly_name 重建", m.renderers["a"].friendly_name == "客厅新名",
           m.renderers["a"].friendly_name)
-    check("UDN 保持不变（控制点认这个）",
-          m.renderers["a"].udn.startswith("uuid:"), m.renderers["a"].udn)
+    udn_plain = m.renderers["a"].udn
+    check("UDN 保持不变（控制点认这个）", udn_plain.startswith("uuid:"), udn_plain)
 
     cfg.dlna_name_suffix = " (DLNA)"
     await m.refresh(rebuild=True)
     check("改后缀也生效", m.renderers["a"].friendly_name == "客厅新名 (DLNA)",
           m.renderers["a"].friendly_name)
+    check("填后缀换新 UDN：控制点才会重新读描述，不和 AirPlay 并成一台",
+          m.renderers["a"].udn != udn_plain,
+          f"{udn_plain} -> {m.renderers['a'].udn}")
+    check("换 UDN 时把旧 UDN 下线", m.ssdp.byebye_udns[-3:] == [udn_plain] * 3,
+          str(m.ssdp.byebye_udns[-3:]))
+
+    cfg.dlna_name_suffix = "DLNA"          # 环境变量里手写的、没带空格
+    await m.refresh(rebuild=True)
+    check("没带空格的后缀自动补空格", m.renderers["a"].friendly_name == "客厅新名 DLNA",
+          m.renderers["a"].friendly_name)
+
+    cfg.dlna_name_suffix = ""
+    await m.refresh(rebuild=True)
+    check("清空后缀回到基准 UDN、与 AirPlay 同名", m.renderers["a"].udn == udn_plain
+          and m.renderers["a"].friendly_name == "客厅新名", m.renderers["a"].udn)
 
     # 停止状态下的 refresh 应该什么都不做（总开关关着）
     m.started = False

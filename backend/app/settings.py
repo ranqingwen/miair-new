@@ -45,8 +45,10 @@ FIELDS: list[dict[str, Any]] = [
     },
     {
         "key": "dlna_name_suffix", "group": "服务开关", "label": "DLNA 名称后缀", "type": "text",
-        "scope": "live", "placeholder": "（留空则与音箱同名）",
-        "help": "加在每台音箱 DLNA 名称后面，方便和 AirPlay 那一份区分，例如「(DLNA)」。",
+        "scope": "live", "placeholder": "例如 DLNA",
+        "help": "填了就单独算一台设备：名字变成「客厅音响 DLNA」，AirPlay 那台仍叫「客厅音响」，"
+                "Music Assistant 这类按名字合并的播放器就会显示成两台；留空则同名，合成一台。"
+                "改动会换新 UDN，控制点会当成新设备重新识别。",
     },
     # ---------------- 输出
     {

@@ -18,7 +18,7 @@ from aiohttp import ClientTimeout, web
 from .descriptions import (SINK_PROTOCOL, SOAPError, SCPD, SERVICE_TYPES, fmt_time,
                            last_change_avt, last_change_cm, last_change_rc, parse_soap,
                            soap_fault, soap_ok)
-from .renderer import DlnaRenderer
+from .renderer import DlnaRenderer, identity
 from .ssdp import SsdpServer
 
 log = logging.getLogger("miair.dlna")
@@ -58,7 +58,8 @@ class DlnaManager:
         # 最近下线过的设备。控制点如果没收到 byebye（UDP 丢包、组播出不了网卡、
         # 对方的 SSDP 监听当时没开），就会一直把它留在列表里；留着这条记录，
         # 用户可以点「清空旧设备」再补喊一遍。
-        self.retired: list[dict] = []
+        # 落库是为了重启后按钮还有用（不然一重启这份记忆就没了）。
+        self.retired: list[dict] = self._load_retired()
 
     # ------------------------------------------------ 生命周期
     async def start(self) -> None:
@@ -145,9 +146,14 @@ class DlnaManager:
                 self.renderers[row["id"]] = DlnaRenderer(self.cfg, self.xiaomi, self.sessions, row, self)
         devices = [{"udn": r.udn, "location": r.desc_url, "name": r.friendly_name}
                    for r in self.renderers.values()]
+        # 重新打开的这台不再是「已下线」，别让「清空旧设备」把它也喊下去
+        alive_udns = {x["udn"] for x in devices}
+        if any(d["udn"] in alive_udns for d in self.retired):
+            self.retired = [d for d in self.retired if d["udn"] not in alive_udns]
+            self._save_retired()
         # 先 byebye 掉已经下线的那几个（旧设备表还在），再换表、报 alive，
         # 否则控制点要等 max-age 过期才肯把它从列表里去掉。
-        gone = [d for d in self.ssdp.devices if d["udn"] not in {x["udn"] for x in devices}]
+        gone = [d for d in self.ssdp.devices if d["udn"] not in alive_udns]
         self.ssdp.set_devices(devices)
         if gone:
             await self._byebye(gone)
@@ -166,27 +172,54 @@ class DlnaManager:
             if dev not in self.retired:
                 self.retired.append(dev)
         del self.retired[:-20]          # 只留最近 20 台，别无限长
+        self._save_retired()
         for i in range(max(1, rounds)):
             self.ssdp.notify_devices(devices, alive=False)
             if i + 1 < rounds:
                 await asyncio.sleep(0.2)
         log.info("已下发 ssdp:byebye（%d 台 × %d 次）", len(devices), rounds)
 
+    # ------------------------------------------------ 下线名单持久化
+    def _load_retired(self) -> list[dict]:
+        try:
+            rows = self.db.get("dlna_retired", []) or []
+        except Exception:               # 测试里的假 db 没实现 kv 也照常跑
+            return []
+        return [r for r in rows if isinstance(r, dict) and r.get("udn")][:20]
+
+    def _save_retired(self) -> None:
+        try:
+            self.db.put("dlna_retired", self.retired)
+        except Exception:
+            pass
+
     async def byebye_all(self) -> dict:
         """给「清空控制点里的旧设备」用：只对**已经下线**的再喊一遍。
 
         注意不能对还在广播的设备发 byebye —— 那会让它从控制点里消失，
         要等下一轮 alive（最长 4 分钟）才会回来。
+
+        UDN 是按「音箱 id + 后缀」算出来的固定值，所以哪怕容器重启过、
+        `retired` 名单是空的，也能把「现在关着的那几台」重新拼出来再喊一遍。
         """
         if not self.started:
             return {"ok": False, "retired": 0, "alive": 0, "note": "DLNA 未在运行"}
-        if self.retired:
-            await self._byebye(list(self.retired), rounds=3)
+        targets: dict[str, dict] = {d["udn"]: d for d in self.retired}
+        for row in self.db.list_speakers():
+            if self._is_on(row):
+                continue
+            name, udn = identity(self.cfg, row["id"], row["name"])
+            targets.setdefault(udn, {
+                "udn": udn, "name": name,
+                "location": f"{self.base_url}/dlna/{row['id']}/desc.xml",
+            })
+        if targets:
+            await self._byebye(list(targets.values()), rounds=3)
         alive = [{"udn": r.udn, "location": r.desc_url, "name": r.friendly_name}
                  for r in self.renderers.values()]
         if alive:
             self.ssdp.notify(alive=True)
-        return {"ok": True, "retired": len(self.retired), "alive": len(alive)}
+        return {"ok": True, "retired": len(targets), "alive": len(alive)}
 
     @staticmethod
     def _is_on(row: dict) -> bool:

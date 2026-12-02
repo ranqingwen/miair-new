@@ -34,6 +34,34 @@ TRANSITIONING = "TRANSITIONING"
 SAMPLE_RATE = 44100
 CHANNELS = 2
 _NAMESPACE = uuid.UUID("6f1a4f8e-2b6d-5e3a-9c1d-0a7b8c9d0e1f")
+# 后缀和名字之间自动补的间隔符。用户填「DLNA」，显示成「客厅音响 DLNA」；
+# 自己带括号/横线（「(DLNA)」「-DLNA」）就不再补。
+_SEP_OK = " -_·([/|"
+
+
+def identity(cfg, sid: str, name: str) -> tuple[str, str]:
+    """算出这台音箱在 DLNA 控制点上的显示名和 UDN。
+
+    为什么 UDN 要跟着后缀走：控制点（Music Assistant、Windows、BubbleUPnP）
+    是**按 UDN 缓存设备信息**的 —— UDN 不变，它就永远用第一次读到的名字和型号，
+    后面在网页上改名、加后缀，对方一概不刷新。所以「填了后缀还是跟 AirPlay 合成一台」
+    不是后缀没生效，而是控制点还在用旧记录。
+    让 UDN 带上后缀：填了就变成一台全新设备（控制点重新读描述），
+    清空就退回基准 UDN，又可以合回一台。
+    """
+    raw = (cfg.dlna_name_suffix or "").rstrip()
+    label = raw.strip()
+    if not label:
+        # 基准 UDN：和最早那版一致，老用户清空后缀后能认回原来的那台
+        return name, f"uuid:{uuid.uuid5(_NAMESPACE, sid)}"
+    if raw[:1].isspace():
+        suffix = raw                      # 设置页存的就是「 DLNA」，原样接
+    elif label[:1] in _SEP_OK:
+        suffix = label                    # 「(DLNA)」「-DLNA」这类自带标点
+    else:
+        suffix = f" {label}"              # 环境变量手写的「DLNA」补个空格
+    return (f"{name}{suffix}",
+            f"uuid:{uuid.uuid5(_NAMESPACE, f'{sid}|{label}')}")
 
 
 class DlnaRenderer:
@@ -44,10 +72,7 @@ class DlnaRenderer:
         self.speaker = speaker
         self.manager = manager
         self.sid: str = speaker["id"]
-        # UDN 必须稳定：控制点靠它认设备，音箱改名不能换 UUID
-        self.udn = f"uuid:{uuid.uuid5(_NAMESPACE, self.sid)}"
-        suffix = cfg.dlna_name_suffix or ""
-        self.friendly_name = f"{speaker['name']}{suffix}"
+        self.friendly_name, self.udn = identity(cfg, self.sid, speaker["name"])
 
         self.uri = ""
         self.metadata = ""

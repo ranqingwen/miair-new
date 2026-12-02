@@ -163,7 +163,7 @@ Docker 的 bridge 默认不转发组播，也不做 mDNS 反射，所以 Linux /
 | `MIAIR_AIRPLAY` | `1` | 是否启用 AirPlay 接收 |
 | `MIAIR_SHAIRPORT_BIN` | `shairport-sync` | shairport-sync 可执行文件路径 |
 | `MIAIR_DLNA` | `1` | 是否启用 DLNA DMR |
-| `MIAIR_DLNA_NAME_SUFFIX` | 空 | 控制点里显示的名字后缀，多台同名音箱时用「 · 客厅」区分 |
+| `MIAIR_DLNA_NAME_SUFFIX` | 空 | DLNA 名字后缀。留空 = 与 AirPlay 同名（MA 里合成一台）；填 `DLNA` = 名字变成「客厅音响 DLNA」并且**换新 UDN**，控制点里是独立的一台 |
 | `MIAIR_MDNS` | `1` | 容器内起 dbus + avahi（AirPlay 广播依赖）；宿主已跑 avahi 时设 `0` |
 | `MIAIR_SECRET` | 自动生成 | 会话签名密钥，留空则首次启动写入 `./data/secret` |
 | `BUILD_SHAIRPORT` | `0` | 置 `1` 则构建时从源码编译 shairport-sync（确保带 stdout 后端） |
@@ -180,7 +180,7 @@ Docker 的 bridge 默认不转发组播，也不做 mDNS 反射，所以 Linux /
 | 音箱 → 测试音 / 播放 | 测试音是本地生成的 10 秒正弦音；「播放」可以填任意音频 URL 或宿主上的本地路径 |
 | 音箱 → DLNA 描述地址 | 「更多设置」里可复制 `…/dlna/<id>/desc.xml`，给不支持自动发现的控制点手动添加 |
 | 设置 → 网络 | 对外地址（`public_host`）。改完标「重启后生效」，因为段文件 URL 已经发给过音箱 |
-| 设置 → 服务开关 | AirPlay 总开关、DLNA 总开关、DLNA 名称后缀。总开关关掉后所有音箱都不再对外提供服务，单台开关的状态会保留 |
+| 设置 → 服务开关 | AirPlay 总开关、DLNA 总开关、DLNA 名称后缀。总开关关掉后所有音箱都不再对外提供服务，单台开关的状态会保留；后缀决定 DLNA 在控制点里是一台独立设备（填了）还是与 AirPlay 同名的同一台（留空），保存即生效 |
 | 设置 → 输出 | 默认每段时长、首段时长、MP3 码率。只影响**新开的播放会话 / 新加的音箱**，不动正在播的那一路 |
 | 设置 → 播放与暂停 | 是否优先用原生暂停、静音判定秒数、暂停最长挂起时间 |
 | 系统状态 → 清空旧设备 | 关掉 DLNA 后控制点里还挂着旧设备时点它：给最近下线的那几台补发三遍 `ssdp:byebye`，不用重启 Music Assistant |
@@ -407,17 +407,30 @@ AirPlay 正常，这是判定窗口（默认 2s）+ 指令往返；觉得久可�
 **关了 DLNA，Music Assistant / TrackFerry 里还挂着那台设备**
 先分清两头是谁的账：
 
-- **我们这一头**：关掉后不再回应 M-SEARCH，也不发 `ssdp:alive`。可以自己验：`python tests/test_dlna_visibility.py` 会真的发一条 M-SEARCH，确认关掉的设备一条应答都没有
+- **我们这一头**：关掉后不再回应 M-SEARCH，也不发 `ssdp:alive`，设备描述地址直接 404。可以自己验：`python tools/probe_dlna.py --iface <本机网卡 IP>` 发一条真的 M-SEARCH，关掉的设备一条应答都不会有（`tests/test_dlna_visibility.py` 也是这么测的）
 - **控制点那一头**：设备是它自己缓存的。收到 `ssdp:byebye` 才立刻删；收不到就等 `CACHE-CONTROL: max-age` 到期（本项目已从 30 分钟调到 **10 分钟**）
 - byebye 是**单包 UDP**，丢一次控制点就得多等一轮。所以关设备时我们连发三遍；要是还是残留，点「系统状态 → **清空旧设备**」，会把最近下线的那几台再喊三遍，不用重启控制点（Music Assistant 也可以直接在「设置 → 播放器」里删掉那一条）
 
-顺带一提：控制点里显示成两条「`maiir-new / maiir-new`」是旧版本设备描述写死了厂商型号，现在改成了 `Xiaomi / L15A` 这种（取音箱的硬件代号），一眼能对上哪台是哪台。
+怎么判断是缓存：看那条设备**显示的名字和型号**。还写着 `miair-new / miair-new`（旧版本写死的）或名字里没有你设的后缀，就是旧记录，删掉重新搜即可；显示 `Xiaomi / L15A` 且名字对得上，才可能是真有人在广播——这时候用 `tools/probe_dlna.py` 看 `SERVER` 头，`UPnP/1.0 miair-new` 之外的名字说明是**别的程序**（比如同时跑着的 miair-next）在替这台音箱广播，关我们这边的开关对它无效。
 
-**Music Assistant 里 AirPlay 和 DLNA 是两台设备，能合成一台吗**
-不能从我们这边合。MA 把「AirPlay（按 MAC 识别）」和「DLNA（按 UDN 识别）」当成两个独立的协议实现，是否合并由它自己的设备标识匹配决定，跟两台音箱配置无关——所以会出现「客厅合成一条、次卧是两条」这种不一致。可选做法：
+**Music Assistant 里 AirPlay 和 DLNA 是两台设备 / 合成了一台，能控制吗**
+能，用「设置 → 服务开关 → **DLNA 名称后缀**」这一项就够：
 
-- 用哪条就留哪条：MA 里删掉不用的那个 player，或网页上直接关掉其中一路（AirPlay 或 DLNA）
-- 想一眼区分：设置里把「DLNA 名称后缀」填成 ` (DLNA)`，DLNA 那条就叫「客厅音响 (DLNA)」
+| 后缀 | 控制点里的样子 |
+| --- | --- |
+| 留空 | DLNA 名字和 AirPlay 完全一样（都叫「客厅音响」）。Music Assistant 这类按名字归并播放器的，会显示成**一台**，同时挂 AIRPLAY / DLNA 两个徽标 |
+| 填 `DLNA` | DLNA 叫「客厅音响 DLNA」，AirPlay 仍叫「客厅音响」，就是**两台**，各自能单独投放 |
+
+后缀不是「只改个显示名」：**填了后缀会换一个新 UDN**。控制点是按 UDN 记设备的，UDN 一变它才会重新去读设备描述（名字、型号一起刷新），旧的那条会收到 `ssdp:byebye` 自动下线；清空后缀又回到原来的 UDN，于是重新合成一台。所以「填了后缀没变化」几乎都是这一步没发生——看下面那条。
+
+**填了后缀、Music Assistant 里还是旧名字，还和 AirPlay 并在一起**
+那是 MA 里**很早以前存下的旧记录**在顶着：控制点按 UDN 缓存设备信息，只要 UDN 不变就一直用第一次读到的名字。判断办法很简单——列表里如果还写着 `miair-new / miair-new`（旧版本写死的厂商型号），而现在的设备描述是 `Xiaomi / L15A`，就说明这条记录是旧的。清理一次即可：
+
+1. MA →「设置 → 播放器」，在旧条目右侧三点菜单里**删除播放器**（不是关开关）
+2. 回网页「设置」确认后缀已保存（保存后设备描述里的 `<friendlyName>` 立刻变化，浏览器打开 `…/dlna/<id>/desc.xml` 能核对）
+3. MA 里重新搜索/添加播放器，会按新名字、新 UDN 重新登记
+
+顺带一提：MA 里出现 `MiAir / MiAir Speaker` 这种厂商名的，不是本项目发的——我们的 AirPlay 走 shairport-sync，型号固定显示 `Apple / AirPort Express`。如果同一台音箱出现两条不同厂商的 AirPlay，说明局域网里还有另一个投屏程序在跑。
 
 **切段时能听到短暂空白**
 当前是「上一段播完前 1 秒下发下一段」，`REPLACE_ALL` 会打断当前段，段交界处有 0.3~1 秒静音。彻底无缝需要音箱支持 `REPLACE_ENQUEUE` 入队，`tools/probe_xiaomi_player.py` 就是验证这一点的探针。
@@ -454,6 +467,7 @@ python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误�
 python tests/test_dlna_e2e.py       # 需 ffmpeg：真拉流→编码→切段→假音箱真的来 GET→暂停/Seek/Stop
 python tests/test_e2e_encoder.py    # 需 ffmpeg：喂 PCM 出段，校验时长与合规
 python tests/test_dlna_visibility.py # 真发一条 M-SEARCH：关掉 DLNA 后确认一条应答都没有（组播回环不通会自动跳过）
+python tools/probe_dlna.py --iface 192.168.1.10  # 在别的机器上问「现在还有谁在广播 DLNA」
 python tests/test_settings_ui.py    # 需 playwright + 在跑的服务：设置页点「保存」真落库、总开关真停 DLNA
 python tests/shot_states.py         # 需 playwright：截四种状态 + 亮暗主题到 tests/.shots
 python tests/shot_readme.py         # 需 playwright + 运行中的服务：重生成 docs/screenshots 里 README 的截图
@@ -478,7 +492,7 @@ backend/app/
   xiaomi/         client(播放控制) / qr(扫码登录) / token(passToken 换 serviceToken)
 web/              单页前端（原生 JS，无构建）
 docker/           entrypoint（dbus + avahi）
-tools/            probe_xiaomi_player.py：验证音箱是否支持入队播放
+tools/            probe_xiaomi_player.py（验证入队播放）/ probe_dlna.py（M-SEARCH 探测谁在应答）
 backend/tests/    不依赖真机的自测
 docs/screenshots/ README 用的截图
 ```

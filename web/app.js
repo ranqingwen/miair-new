@@ -730,6 +730,8 @@ function renderSettings() {
   }).join("");
   $("#settings-groups").innerHTML = html || `<div class="card"><span class="hint">没有可改的项</span></div>`;
 
+  bindSuffixPreview();
+
   $$("#settings-groups .switch").forEach((btn) => {
     btn.addEventListener("click", () => {
       const on = btn.getAttribute("aria-checked") !== "true";
@@ -751,6 +753,32 @@ function renderSettings() {
   $("#settings-ok").textContent = s.restart_needed
     ? "有改动需要重启容器后才生效（标记为「重启后生效」的项）。"
     : "";
+}
+
+/* 「DLNA 名称后缀」下面挂一行实时预览：填了会变成什么名字、是不是单独一台。
+   这个字段最容易让人误会——改完控制点里没动静，其实是对方按 UDN 缓存了旧记录。 */
+function bindSuffixPreview() {
+  const input = $('#settings-groups input[data-key="dlna_name_suffix"]');
+  if (!input) return;
+  const field = input.closest(".field");
+  if (!field) return;
+  const box = document.createElement("span");
+  box.className = "hint suffix-preview";
+  field.appendChild(box);
+  const update = () => {
+    const label = (input.value || "").trim();
+    const base = (state.speakers[0] && state.speakers[0].name) || "客厅音响";
+    if (!label) {
+      box.textContent = `留空 → 控制点里就是「${base}」，和 AirPlay 同名，播放器（如 Music Assistant）会合成一台。`;
+      return;
+    }
+    const sep = " -_·([/|".includes(label[0]) ? "" : " ";
+    box.textContent =
+      `保存后控制点里显示「${base}${sep}${label}」，是一台独立设备；AirPlay 那台仍叫「${base}」，`
+      + "两边就分开了（会换新 UDN，旧记录自动下线）。";
+  };
+  input.addEventListener("input", update);
+  update();
 }
 
 function collectSettings() {
@@ -857,7 +885,8 @@ async function loadSystem() {
     if (s.dlna && s.dlna.error) notes.push(`· DLNA: ${s.dlna.error}`);
     if (s.dlna && s.dlna.enabled && s.dlna.retired) {
       notes.push(`· 有 ${s.dlna.retired} 台设备已经关掉广播。控制点（Music Assistant / Windows）如果还显示它们，`
-        + "点右上「清空旧设备」重发一遍下线通知，或等 max-age（10 分钟）自然过期。");
+        + "点右上「清空旧设备」重发一遍下线通知，或等 max-age（10 分钟）自然过期。"
+        + "\n  看名字也能分辨：还写着旧名字「miair-new / miair-new」的是控制点缓存的老记录，删掉重新搜一次即可。");
     }
     if (s.settings && s.settings.restart_needed) {
       notes.push("· 「设置」里有需要重启容器才生效的改动（比如对外地址）。");
