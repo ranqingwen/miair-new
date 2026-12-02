@@ -7,6 +7,8 @@ FROM python:3.12-slim
 # 没有配置项，不打这行补丁控制点里就只能看到 "ShairportSync" 而不是音箱真实型号。
 # 同时开 avahi 与 tinysvcmdns 两个 mDNS 后端：容器里 avahi 起不来（宿主已占用
 # 5353、dbus 不通）时，shairport 会自动退回内置 mDNS，AirPlay 仍然能广播。
+# 注意：新版上游 configure 默认开启 ffmpeg 支持（with_ffmpeg 默认 yes），
+# 缺 libavutil/libavcodec 时 configure 直接报错退出 —— 所以三个 ffmpeg dev 包不能省。
 ARG BUILD_SHAIRPORT=0
 
 ENV PYTHONUNBUFFERED=1 \
@@ -23,7 +25,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && if [ "$BUILD_SHAIRPORT" = "1" ]; then \
         apt-get install -y --no-install-recommends \
             git build-essential autoconf automake libtool pkg-config \
-            libssl-dev libavahi-client-dev libsoxr-dev libpopt-dev libconfig-dev; \
+            libssl-dev libavahi-client-dev libsoxr-dev libpopt-dev libconfig-dev \
+            libavutil-dev libavcodec-dev libavformat-dev; \
         git clone --depth 1 https://github.com/mikebrady/shairport-sync.git /tmp/sps; \
         sed -i 's|config.model = strdup("ShairportSync");|config.model = strdup(getenv("SHAIRPORT_MODEL") ? getenv("SHAIRPORT_MODEL") : "ShairportSync");|' /tmp/sps/shairport.c; \
         grep -q 'SHAIRPORT_MODEL' /tmp/sps/shairport.c \
