@@ -45,12 +45,14 @@ jobs:
         with:
           context: .
           # 树莓派 / ARM 群晖也要能拉，所以两种架构都出。
-          # 不用源码编译 shairport-sync：qemu 下交叉编译太慢，镜像里用发行版包，
-          # 缺 stdout 后端时网页「系统状态」会提示，再本地 BUILD_SHAIRPORT=1 重建即可。
+          # BUILD_SHAIRPORT=1：镜像里从源码编译 shairport-sync（stdout 后端 + 型号补丁
+          #   Xiaomi L15A + 内置 mDNS 兜底）。arm64 在 qemu 下编译会多花几分钟，值得：
+          #   apt 版只认 avahi，容器里 avahi 起不来 AirPlay 就永远起不来（实测踩过）。
+          #   以前为了省 CI 时间用 apt 包，结果把问题留给每一个拉镜像的人。
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            BUILD_SHAIRPORT=0
+            BUILD_SHAIRPORT=1
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

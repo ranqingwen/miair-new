@@ -89,9 +89,17 @@ docker compose up -d --build  # 首次构建 1~3 分钟
 
 把 compose 里的 `image:` 换成 `build: .` 就是本地构建，效果和镜像一样。没有 git 也可以把整个目录打包上传到服务器解压，在目录内执行同样的命令（可视化工具里选该路径创建编排同理，`build: .` 需要构建上下文）。
 
-compose 默认 `BUILD_SHAIRPORT=1`：构建时从源码编译 `shairport-sync`，一次拿到三样东西——stdout 后端、型号补丁（AirPlay 报 `Xiaomi L15A` 而不是 ShairportSync）、内置 mDNS 兜底（容器里 avahi 起不来也能广播）。多花 2~3 分钟。GHCR 上的预构建镜像是发行版包（等于 `BUILD_SHAIRPORT=0`），要这三样就得本地构建。
+compose 默认 `BUILD_SHAIRPORT=1`：构建时从源码编译 `shairport-sync`，一次拿到三样东西——stdout 后端、型号补丁（AirPlay 报 `Xiaomi L15A` 而不是 ShairportSync）、内置 mDNS 兜底（容器里 avahi 起不来也能广播）。多花 2~3 分钟。
 
-顺带一个只有源码编译版才有的好处：构建脚本会给 shairport-sync 打一行补丁，让 AirPlay 广播的型号读环境变量，于是控制点里显示的是音箱真实型号（`Xiaomi L15A`）而不是默认的 `ShairportSync`。发行版包没有这行补丁，型号仍是默认值。
+### 直接拉镜像（不想本地构建）
+
+GHCR 上的镜像同样用 `BUILD_SHAIRPORT=1` 构建，三样东西全都有。把 compose 里的 `image:` 换成 `ghcr.io/ranqingwen/miair-new:latest` 并注释掉整个 `build:` 块，然后：
+
+```bash
+docker compose pull && docker compose up -d --force-recreate
+```
+
+首次拉取报 `denied` 的话：GitHub 仓库右侧 Packages → miair-new → Package settings → Change visibility → Public（新推的镜像默认私有）；或在部署机上 `docker login ghcr.io`。
 
 ## 🧩 更多部署方式（NAS / 可视化工具 / 命令行通用）
 
@@ -197,7 +205,7 @@ Docker 的 bridge 默认不转发组播，也不做 mDNS 反射，所以 Linux /
 
 音箱卡片上把 **AirPlay** 开关打开，会为它拉起一个 `shairport-sync` 实例（端口从 7100 起）。手机控制中心里出现对应名称即可投放；关掉开关就停掉这个实例，手机里立即消失。每台音箱各自一份，互不影响。
 
-`shairport-sync` 的 stdout 后端是可选编译项，compose 默认已从源码编译（`BUILD_SHAIRPORT=1`）；如果你改成了发行版包（`BUILD_SHAIRPORT=0`）且那个包缺后端，「系统状态」页会直接标红并给出重建命令。
+`shairport-sync` 的 stdout 后端是可选编译项，compose 和 GHCR 镜像都默认从源码编译（`BUILD_SHAIRPORT=1`）确保带上；只有你自己改成 `BUILD_SHAIRPORT=0` 用发行版包且缺后端时，「系统状态」页才会标红并给出重建命令。
 
 ### DLNA
 
@@ -367,7 +375,7 @@ docker compose up -d
 音箱拿到文件但解不动：把该音箱的段长调到 30 秒以上，或在音箱设置里把播放接口切成 `url`（`player_play_url`）兼容模式。
 
 **Music Assistant 里 AirPlay 那条显示「AirPlay / ShairportSync」，能显示成小爱真实型号吗**
-可以，但**必须用源码编译版镜像**（`BUILD_SHAIRPORT=1`）。原因：AirPlay 广播里的型号（`am=` TXT 字段和 `/info` 的 `model`）是 shairport-sync 编译进二进制的常量 `config.model`，上游没有开放配置项。镜像构建时会自动给源码打一行补丁，让它改读环境变量 `SHAIRPORT_MODEL`，本项目按每台音箱的硬件代号传值：
+可以。compose 和 GHCR 镜像现在都默认源码编译（`BUILD_SHAIRPORT=1`），拉现成镜像或本地构建都行。原因：AirPlay 广播里的型号（`am=` TXT 字段和 `/info` 的 `model`）是 shairport-sync 编译进二进制的常量 `config.model`，上游没有开放配置项。镜像构建时会自动给源码打一行补丁，让它改读环境变量 `SHAIRPORT_MODEL`，本项目按每台音箱的硬件代号传值：
 
 | 音箱 | DLNA（本来就对） | AirPlay（打补丁后） |
 | --- | --- | --- |
