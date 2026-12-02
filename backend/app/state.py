@@ -137,11 +137,17 @@ class Runtime:
 
         # DLNA 总开关：起停整个管理器（HTTP + SSDP 一起）
         if "dlna_enabled" in keys:
-            if self.cfg.dlna_enabled and self.dlna is None:
-                self.dlna = DlnaManager(self.cfg, self.db, self.xiaomi, self.sessions, self.public_host)
-                await self.dlna.start()
-                log.info("DLNA 已按设置在运行中启动")
-            elif not self.cfg.dlna_enabled and self.dlna is not None:
+            if self.cfg.dlna_enabled:
+                if self.dlna is None:
+                    self.dlna = DlnaManager(self.cfg, self.db, self.xiaomi,
+                                            self.sessions, self.public_host)
+                    await self.dlna.start()
+                    log.info("DLNA 已按设置在运行中启动")
+                elif not self.dlna.started:
+                    # 之前关过：对象还在，但 HTTP / SSDP 都停了，得重新 start
+                    await self.dlna.start()
+                    log.info("DLNA 已按设置在运行中重新启动")
+            elif self.dlna is not None and self.dlna.started:
                 await self.dlna.stop()
                 log.info("DLNA 已按设置在运行中关闭")
 
@@ -150,9 +156,19 @@ class Runtime:
             await self.dlna.refresh(rebuild=True)
 
         # AirPlay 总开关只影响「还能不能开新的」，已开着的顺手关掉
-        if "airplay_enabled" in keys and not self.cfg.airplay_enabled and self.airplay:
-            await self.airplay.close_all()
-            log.info("AirPlay 总开关已关闭，所有接收器已停止")
+        if "airplay_enabled" in keys and self.airplay:
+            if not self.cfg.airplay_enabled:
+                await self.airplay.close_all()
+                log.info("AirPlay 总开关已关闭，所有接收器已停止")
+            elif self.xiaomi and self.xiaomi.logged_in:
+                # 重新打开时把「单台开着」的那些拉起来，否则得逐台去点开关
+                for row in self.db.list_speakers():
+                    if not row.get("airplay_enabled", 1):
+                        continue
+                    try:
+                        await self.airplay.enable(row)
+                    except Exception as exc:
+                        log.warning("[%s] AirPlay 重启失败: %s", row.get("name"), exc)
 
         if "public_host" in keys:
             log.warning("对外地址已改为 %s，重启容器后生效", self.cfg.public_host or "（自动探测）")

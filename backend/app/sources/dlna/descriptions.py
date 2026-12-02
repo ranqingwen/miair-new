@@ -61,18 +61,26 @@ def parse_time(text: str) -> float | None:
 
 
 # ---------------------------------------------------------------- 设备描述
-def device_xml(friendly_name: str, udn: str, sid: str, version: str = "0.1.0") -> str:
+def device_xml(friendly_name: str, udn: str, sid: str, version: str = "0.1.0",
+               model: str = "") -> str:
+    """model 传音箱的硬件代号（L15A 之类），控制点上就显示成「Xiaomi / L15A」。
+
+    Music Assistant 这类控制点是用「厂商 / 型号 / 名称」三件套展示的，
+    以前这里写死 miair-new，列表里就是两条一模一样的「maiir-new / maiir-new」，
+    根本分不清哪条是哪台音箱。
+    """
     base = f"/dlna/{sid}"
+    model_name = (model or "Mi Speaker").strip() or "Mi Speaker"
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">
   <specVersion><major>1</major><minor>0</minor></specVersion>
   <device>
     <deviceType>{DEVICE_TYPE}</deviceType>
     <friendlyName>{escape(friendly_name)}</friendlyName>
-    <manufacturer>miair-new</manufacturer>
-    <manufacturerURL>https://github.com/</manufacturerURL>
-    <modelDescription>小米音箱 DLNA 桥（文件式推送）</modelDescription>
-    <modelName>miair-new</modelName>
+    <manufacturer>Xiaomi</manufacturer>
+    <manufacturerURL>https://www.mi.com/</manufacturerURL>
+    <modelDescription>小米音箱（miair-new 桥接，文件式推送）</modelDescription>
+    <modelName>{escape(model_name)}</modelName>
     <modelNumber>{escape(version)}</modelNumber>
     <serialNumber>{escape(sid)}</serialNumber>
     <UDN>{escape(udn)}</UDN>

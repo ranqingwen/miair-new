@@ -24,8 +24,12 @@ log = logging.getLogger("miair.dlna.ssdp")
 MCAST_GRP = "239.255.255.250"
 DEVICE_TYPE = "urn:schemas-upnp-org:device:MediaRenderer:1"
 SERVER = "Linux/5.0 UPnP/1.0 DLNADOC/1.50 miair-new/0.1.0"
-MAX_AGE = 1800
-ALIVE_INTERVAL = 300
+# 关掉 DLNA 时，控制点里那条旧记录要多久自己消失。
+# 规范允许 1800，但很多控制点（Music Assistant、Windows）只在 max-age 到期或收到
+# ssdp:byebye 时才删；byebye 是 UDP 单包，丢了就得等满 30 分钟。
+# 折中成 10 分钟 + 每 4 分钟续一次 alive，代价是多几个包，换来「关了就是关了」。
+MAX_AGE = 600
+ALIVE_INTERVAL = 240
 
 
 def _targets(udn: str) -> list[tuple[str, str]]:
@@ -102,8 +106,11 @@ class SsdpServer:
             self._alive_task.cancel()
             self._alive_task = None
         if self._transport:
-            self.notify(alive=False)
-            await asyncio.sleep(0.1)
+            # 连喊三遍再关 socket：byebye 是单包 UDP，丢一次控制点就要多等 max-age
+            for i in range(3):
+                self.notify(alive=False)
+                if i < 2:
+                    await asyncio.sleep(0.15)
             self._transport.close()
             self._transport = None
 
@@ -111,6 +118,19 @@ class SsdpServer:
     def set_devices(self, devices: list[dict]) -> None:
         """devices: [{udn, location, name}]，由 DlnaManager 在增删音箱时更新。"""
         self.devices = devices
+
+    def notify_devices(self, devices: list[dict], alive: bool = True) -> None:
+        """只对指定的几台发通告，不动整张设备表。
+
+        下线（byebye）要用它：先把这几台从表里摘掉，单独再喊几遍「我走了」，
+        免得表一换、发送时已经没有它们的 UDN 了。
+        """
+        saved = self.devices
+        try:
+            self.devices = devices
+            self.notify(alive=alive)
+        finally:
+            self.devices = saved
 
     async def _alive_loop(self) -> None:
         # 启动时先播一次 alive，之后每 5 分钟续命（max-age 1800，留足余量）

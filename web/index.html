@@ -198,7 +198,10 @@
             <h2>系统状态</h2>
             <p>自检 ffmpeg / shairport-sync 与端口，排障先看这里。</p>
           </div>
-          <button class="btn sm" id="btn-sys-refresh">重新检测</button>
+          <div class="toolbar">
+            <button class="btn sm" id="btn-sys-refresh">重新检测</button>
+            <button class="btn sm" id="btn-sys-byebye" title="关掉 DLNA 后控制点里还留着旧设备时点它">清空旧设备</button>
+          </div>
         </div>
         <div class="card hoverable">
           <div class="kv" id="sys-kv"><span class="k">加载中…</span><span class="v"></span></div>

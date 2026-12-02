@@ -75,6 +75,7 @@ class FakeSsdp:
         self.devices: list[dict] = []
         self.byebye = 0
         self.alive = 0
+        self.byebye_udns: list[str] = []
 
     def set_devices(self, devices) -> None:
         self.devices = list(devices)
@@ -84,6 +85,15 @@ class FakeSsdp:
             self.alive += 1
         else:
             self.byebye += 1
+            self.byebye_udns.extend(d["udn"] for d in self.devices)
+
+    def notify_devices(self, devices, alive: bool = True) -> None:
+        saved = self.devices
+        try:
+            self.devices = list(devices)
+            self.notify(alive=alive)
+        finally:
+            self.devices = saved
 
 
 class FakeDbSpeakers:
@@ -236,9 +246,22 @@ async def test_dlna_per_speaker() -> None:
 
     rows[1]["dlna_enabled"] = 0
     before = m.ssdp.byebye
+    udn_b = m.renderers["b"].udn
     await m.refresh()
     check("关闭后从设备表移除", len(m.ssdp.devices) == 1 and "b" not in m.renderers)
     check("关闭时发了 byebye", m.ssdp.byebye > before, f"{before} -> {m.ssdp.byebye}")
+    check("byebye 连发三次（防 UDP 丢包）", m.ssdp.byebye - before == 3,
+          str(m.ssdp.byebye - before))
+    check("下线设备被记住（可一键重发）",
+          [d["udn"] for d in m.retired] == [udn_b], str(m.retired))
+    check("byebye 喊的是下线那台", m.ssdp.byebye_udns[-3:] == [udn_b] * 3,
+          str(m.ssdp.byebye_udns[-3:]))
+
+    r = await m.byebye_all()
+    check("清空旧设备只针对已下线的", r["retired"] == 1 and r["alive"] == 1, str(r))
+    check("不会把在线的也 byebye 掉", udn_b in m.ssdp.byebye_udns
+          and m.renderers["a"].udn not in m.ssdp.byebye_udns,
+          str(m.ssdp.byebye_udns))
 
     rows[0]["name"] = "客厅新名"
     await m.refresh(rebuild=True)

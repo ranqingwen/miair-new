@@ -183,6 +183,7 @@ Docker 的 bridge 默认不转发组播，也不做 mDNS 反射，所以 Linux /
 | 设置 → 服务开关 | AirPlay 总开关、DLNA 总开关、DLNA 名称后缀。总开关关掉后所有音箱都不再对外提供服务，单台开关的状态会保留 |
 | 设置 → 输出 | 默认每段时长、首段时长、MP3 码率。只影响**新开的播放会话 / 新加的音箱**，不动正在播的那一路 |
 | 设置 → 播放与暂停 | 是否优先用原生暂停、静音判定秒数、暂停最长挂起时间 |
+| 系统状态 → 清空旧设备 | 关掉 DLNA 后控制点里还挂着旧设备时点它：给最近下线的那几台补发三遍 `ssdp:byebye`，不用重启 Music Assistant |
 | 设置 → 打断续播 | 被打断后是否自动接上、等它说完的秒数、最多重试次数 |
 | 账号安全 | 改用户名 / 密码；改完其它设备上的登录会话立即失效 |
 
@@ -403,6 +404,21 @@ AirPlay 正常，这是判定窗口（默认 2s）+ 指令往返；觉得久可�
 **关了某台音箱的 AirPlay，手机控制中心里还能看到一会儿**
 控制中心的设备列表是缓存过的，最长几分钟才刷新；想让名字立刻消失，把手机 Wi-Fi 关一下再开（或重启控制中心）。DLNA 控制点同理，重新搜索一次就没了。
 
+**关了 DLNA，Music Assistant / TrackFerry 里还挂着那台设备**
+先分清两头是谁的账：
+
+- **我们这一头**：关掉后不再回应 M-SEARCH，也不发 `ssdp:alive`。可以自己验：`python tests/test_dlna_visibility.py` 会真的发一条 M-SEARCH，确认关掉的设备一条应答都没有
+- **控制点那一头**：设备是它自己缓存的。收到 `ssdp:byebye` 才立刻删；收不到就等 `CACHE-CONTROL: max-age` 到期（本项目已从 30 分钟调到 **10 分钟**）
+- byebye 是**单包 UDP**，丢一次控制点就得多等一轮。所以关设备时我们连发三遍；要是还是残留，点「系统状态 → **清空旧设备**」，会把最近下线的那几台再喊三遍，不用重启控制点（Music Assistant 也可以直接在「设置 → 播放器」里删掉那一条）
+
+顺带一提：控制点里显示成两条「`maiir-new / maiir-new`」是旧版本设备描述写死了厂商型号，现在改成了 `Xiaomi / L15A` 这种（取音箱的硬件代号），一眼能对上哪台是哪台。
+
+**Music Assistant 里 AirPlay 和 DLNA 是两台设备，能合成一台吗**
+不能从我们这边合。MA 把「AirPlay（按 MAC 识别）」和「DLNA（按 UDN 识别）」当成两个独立的协议实现，是否合并由它自己的设备标识匹配决定，跟两台音箱配置无关——所以会出现「客厅合成一条、次卧是两条」这种不一致。可选做法：
+
+- 用哪条就留哪条：MA 里删掉不用的那个 player，或网页上直接关掉其中一路（AirPlay 或 DLNA）
+- 想一眼区分：设置里把「DLNA 名称后缀」填成 ` (DLNA)`，DLNA 那条就叫「客厅音响 (DLNA)」
+
 **切段时能听到短暂空白**
 当前是「上一段播完前 1 秒下发下一段」，`REPLACE_ALL` 会打断当前段，段交界处有 0.3~1 秒静音。彻底无缝需要音箱支持 `REPLACE_ENQUEUE` 入队，`tools/probe_xiaomi_player.py` 就是验证这一点的探针。
 
@@ -437,6 +453,8 @@ python tests/test_settings.py       # 网页设置层：校验 / 覆盖环境变
 python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误码文案 / serviceToken 刷新与落盘 / 设备列表回落
 python tests/test_dlna_e2e.py       # 需 ffmpeg：真拉流→编码→切段→假音箱真的来 GET→暂停/Seek/Stop
 python tests/test_e2e_encoder.py    # 需 ffmpeg：喂 PCM 出段，校验时长与合规
+python tests/test_dlna_visibility.py # 真发一条 M-SEARCH：关掉 DLNA 后确认一条应答都没有（组播回环不通会自动跳过）
+python tests/test_settings_ui.py    # 需 playwright + 在跑的服务：设置页点「保存」真落库、总开关真停 DLNA
 python tests/shot_states.py         # 需 playwright：截四种状态 + 亮暗主题到 tests/.shots
 python tests/shot_readme.py         # 需 playwright + 运行中的服务：重生成 docs/screenshots 里 README 的截图
 ```

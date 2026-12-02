@@ -55,6 +55,10 @@ class DlnaManager:
         self._client: Any = None
         self._subs: dict[tuple[str, str], list[Subscription]] = {}
         self._tick: asyncio.Task | None = None
+        # 最近下线过的设备。控制点如果没收到 byebye（UDP 丢包、组播出不了网卡、
+        # 对方的 SSDP 监听当时没开），就会一直把它留在列表里；留着这条记录，
+        # 用户可以点「清空旧设备」再补喊一遍。
+        self.retired: list[dict] = []
 
     # ------------------------------------------------ 生命周期
     async def start(self) -> None:
@@ -142,13 +146,47 @@ class DlnaManager:
         devices = [{"udn": r.udn, "location": r.desc_url, "name": r.friendly_name}
                    for r in self.renderers.values()]
         # 先 byebye 掉已经下线的那几个（旧设备表还在），再换表、报 alive，
-        # 否则控制点要等 30 分钟 max-age 过期才肯把它从列表里去掉。
-        gone = {d["udn"] for d in self.ssdp.devices} - {d["udn"] for d in devices}
-        if gone:
-            self.ssdp.set_devices([d for d in self.ssdp.devices if d["udn"] in gone])
-            self.ssdp.notify(alive=False)
+        # 否则控制点要等 max-age 过期才肯把它从列表里去掉。
+        gone = [d for d in self.ssdp.devices if d["udn"] not in {x["udn"] for x in devices}]
         self.ssdp.set_devices(devices)
+        if gone:
+            await self._byebye(gone)
         self.ssdp.notify(alive=True)
+
+    async def _byebye(self, devices: list[dict], rounds: int = 3) -> None:
+        """对已下线的设备连喊几遍 ssdp:byebye。
+
+        控制点只在收到这一包时才立刻删设备，而 UDP 单播到组播是不可靠的：
+        发一次大概有概率丢（网卡多、组播走错出口时更是必丢）。
+        连发三遍、间隔 0.2s，成本可以忽略，换来「关了就是关了」。
+        """
+        if not devices:
+            return
+        for dev in devices:
+            if dev not in self.retired:
+                self.retired.append(dev)
+        del self.retired[:-20]          # 只留最近 20 台，别无限长
+        for i in range(max(1, rounds)):
+            self.ssdp.notify_devices(devices, alive=False)
+            if i + 1 < rounds:
+                await asyncio.sleep(0.2)
+        log.info("已下发 ssdp:byebye（%d 台 × %d 次）", len(devices), rounds)
+
+    async def byebye_all(self) -> dict:
+        """给「清空控制点里的旧设备」用：只对**已经下线**的再喊一遍。
+
+        注意不能对还在广播的设备发 byebye —— 那会让它从控制点里消失，
+        要等下一轮 alive（最长 4 分钟）才会回来。
+        """
+        if not self.started:
+            return {"ok": False, "retired": 0, "alive": 0, "note": "DLNA 未在运行"}
+        if self.retired:
+            await self._byebye(list(self.retired), rounds=3)
+        alive = [{"udn": r.udn, "location": r.desc_url, "name": r.friendly_name}
+                 for r in self.renderers.values()]
+        if alive:
+            self.ssdp.notify(alive=True)
+        return {"ok": True, "retired": len(self.retired), "alive": len(alive)}
 
     @staticmethod
     def _is_on(row: dict) -> bool:
@@ -162,7 +200,8 @@ class DlnaManager:
         r = self.renderers.pop(sid, None)
         if r is not None:
             self.ssdp.set_devices([d for d in self.ssdp.devices if d["udn"] != r.udn])
-            self.ssdp.notify(alive=False)
+            await self._byebye([{"udn": r.udn, "location": r.desc_url,
+                                 "name": r.friendly_name}])
             with contextlib.suppress(Exception):
                 await r.close()
         for key in [k for k in self._subs if k[0] == sid]:
@@ -181,6 +220,7 @@ class DlnaManager:
             "http_ok": self.http_ok,
             "error": self.error,
             "ssdp": self.ssdp.status(),
+            "retired": len(self.retired),
             "devices": [r.status() for r in self.renderers.values()],
         }
 
@@ -200,7 +240,7 @@ class DlnaManager:
         from .descriptions import device_xml
 
         return web.Response(
-            text=device_xml(r.friendly_name, r.udn, sid),
+            text=device_xml(r.friendly_name, r.udn, sid, model=r.speaker.get("hardware", "")),
             content_type="text/xml", charset="utf-8",
             headers={"Cache-Control": "no-store"},
         )

@@ -759,11 +759,19 @@ function collectSettings() {
     if (f.type === "bool") {
       const btn = $(`#settings-groups .switch[data-key="${f.key}"]`);
       out[f.key] = btn ? btn.getAttribute("aria-checked") === "true" : false;
-    } else {
-      const el = $(`#settings-groups [data-key="${f.key}"]`);
-      if (!el) return;
-      out[f.key] = f.type === "text" ? el.value.trim() : Number(el.value);
+      return;
     }
+    const el = $(`#settings-groups [data-key="${f.key}"]`);
+    if (!el) return;
+    // select（MP3 码率）的值是 "160k" 这种字符串，千万别 Number()：
+    // Number("160k") 是 NaN，JSON 里变成 null，后端就报「只能是 96k / 128k …」。
+    if (f.type === "select" || f.type === "text") {
+      out[f.key] = el.value.trim();
+      return;
+    }
+    // 数字框留空就当作「不改」，否则 Number("") = 0 会被后端判成越界
+    if (String(el.value).trim() === "") return;
+    out[f.key] = Number(el.value);
   });
   return out;
 }
@@ -822,6 +830,7 @@ async function loadSystem() {
       ["AirPlay 总开关", s.airplay_enabled === false ? "已关闭（网页设置）" : "开启"],
       ["DLNA", s.dlna && s.dlna.enabled
         ? `运行中 · 端口 ${s.dlna.port} · ${(s.dlna.devices || []).length} 台设备 · 收到 ${s.dlna.ssdp.searches} 次搜索`
+          + (s.dlna.retired ? ` · 已下线 ${s.dlna.retired} 台` : "")
         : (s.dlna && s.dlna.error ? s.dlna.error : "已关闭（网页设置或 MIAIR_DLNA=0）")],
       ["SSDP", s.dlna && s.dlna.ssdp ? (s.dlna.ssdp.ok ? `监听 ${s.dlna.ssdp_port}` : "未监听（控制点无法自动发现）") : "—"],
       ["shairport-sync", s.airplay.found ? s.airplay.binary : "未安装（AirPlay 不可用）"],
@@ -846,6 +855,10 @@ async function loadSystem() {
       notes.push("· DLNA 的 SSDP 没起来：1900 端口可能被其它 UPnP 服务占用，控制点将搜不到设备（可用描述地址手动添加）。");
     }
     if (s.dlna && s.dlna.error) notes.push(`· DLNA: ${s.dlna.error}`);
+    if (s.dlna && s.dlna.enabled && s.dlna.retired) {
+      notes.push(`· 有 ${s.dlna.retired} 台设备已经关掉广播。控制点（Music Assistant / Windows）如果还显示它们，`
+        + "点右上「清空旧设备」重发一遍下线通知，或等 max-age（10 分钟）自然过期。");
+    }
     if (s.settings && s.settings.restart_needed) {
       notes.push("· 「设置」里有需要重启容器才生效的改动（比如对外地址）。");
     }
@@ -858,6 +871,22 @@ async function loadSystem() {
 }
 
 $("#btn-sys-refresh").addEventListener("click", loadSystem);
+
+$("#btn-sys-byebye").addEventListener("click", async () => {
+  const btn = $("#btn-sys-byebye");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/dlna/byebye", { method: "POST" });
+    toast(r.retired
+      ? `已对 ${r.retired} 台下线设备重发通知，控制点几秒内会刷掉它们`
+      : "没有已下线的设备需要清理", r.retired ? "ok" : "info", 5000);
+    await loadSystem();
+  } catch (err) {
+    toast(err.message, "err", 5000);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 /* ---------------- 运行日志 ---------------- */
 
