@@ -1,2 +1,10 @@
-# Auto detect text files and perform LF normalization
+# 统一换行：Windows 上克隆也保持脚本可用（entrypoint.sh 带 CRLF 会在 Linux 里直接 exec 失败）
 * text=auto
+
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+*.yml           text eol=lf
+*.py            text eol=lf
+
+*.png           binary
+*.jpg           binary
