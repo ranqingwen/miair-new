@@ -861,6 +861,10 @@ async function loadSystem() {
           + (s.dlna.retired ? ` · 已下线 ${s.dlna.retired} 台` : "")
         : (s.dlna && s.dlna.error ? s.dlna.error : "已关闭（网页设置或 MIAIR_DLNA=0）")],
       ["SSDP", s.dlna && s.dlna.ssdp ? (s.dlna.ssdp.ok ? `监听 ${s.dlna.ssdp_port}` : "未监听（控制点无法自动发现）") : "—"],
+      // 列出本机正在通告的设备名和 UDN：和探针结果对一下，多出来的那台就不是本机发的
+      ["广播中的设备", (s.dlna && s.dlna.devices && s.dlna.devices.length)
+        ? s.dlna.devices.map((d) => `${d.friendly_name}（${String(d.udn).slice(0, 9)}…）`).join("、")
+        : "（无）"],
       ["shairport-sync", s.airplay.found ? s.airplay.binary : "未安装（AirPlay 不可用）"],
       ["stdout 后端", s.airplay.stdout_backend ? "可用" : "不可用"],
       ["运行中的接收器", String(s.airplay.running)],

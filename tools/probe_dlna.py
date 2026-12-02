@@ -21,6 +21,7 @@ import re
 import socket
 import sys
 import time
+import urllib.request
 
 GRP = "239.255.255.250"
 PORT = 1900
@@ -93,11 +94,37 @@ def probe(iface: str, seconds: float, repeat: int, st: str) -> list[dict]:
     return list(found.values())
 
 
+def _describe(location: str) -> dict:
+    """把 LOCATION 指向的设备描述抓下来 —— 名字、型号、版本、sid 才是认人的关键。
+
+    「同一个名字出现在两台设备上」「版本号对不上你刚部署的」这两种情况，
+    只看 SSDP 的 SERVER 头是分不出来的，必须读描述。
+    """
+    try:
+        with urllib.request.urlopen(location, timeout=2) as resp:  # noqa: S310 - 局域网地址
+            text = resp.read(64 * 1024).decode("utf-8", "ignore")
+    except Exception as exc:
+        return {"error": str(exc)}
+
+    def tag(name: str) -> str:
+        m = re.search(rf"<{name}>(.*?)</{name}>", text, re.S)
+        return m.group(1).strip() if m else ""
+
+    return {
+        "name": tag("friendlyName"),
+        "manufacturer": tag("manufacturer"),
+        "model": tag("modelName"),
+        "version": tag("modelNumber"),
+        "sid": tag("serialNumber"),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SSDP M-SEARCH 探测")
     ap.add_argument("--iface", default="", help="从哪块网卡的 IP 发（多网卡时必填）")
     ap.add_argument("-t", "--timeout", type=float, default=4.0, help="听多久，默认 4 秒")
     ap.add_argument("--repeat", type=int, default=2, help="发几轮 M-SEARCH，默认 2")
+    ap.add_argument("--no-desc", action="store_true", help="不抓设备描述（只看 SSDP 应答）")
     ap.add_argument("--st", default="urn:schemas-upnp-org:device:MediaRenderer:1",
                     help="ST，默认只找 MediaRenderer（传 ssdp:all 看全部）")
     args = ap.parse_args(argv)
@@ -106,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     devices = probe(args.iface, args.timeout, args.repeat, args.st)
     print(f"\n{args.timeout:.0f} 秒内应答 {len(devices)} 台（用时 {time.time() - t0:.1f}s）\n")
     if not devices:
-        print("没有任何设备应答 → 我们这边确实已经停了，控制点里的旧记录是它自己的缓存。")
+        print("没有任何设备应答 → 网络上确实已经没有广播，控制点里的旧记录是它自己的缓存。")
         return 0
 
     for d in sorted(devices, key=lambda x: x["usn"]):
@@ -115,10 +142,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  来自    {d['ip']}")
         print(f"  SERVER  {d['server']}")
         print(f"  LOC     {d['location']}")
+        if not args.no_desc:
+            info = _describe(d["location"])
+            if info.get("error"):
+                print(f"  描述    读不到（{info['error']}）—— 设备描述 404 也说明那台已经停了")
+            else:
+                print(f"  描述    {info['manufacturer']} / {info['model']} · 版本 {info['version']}"
+                      f" · sid {info['sid']}")
+                print(f"  名字    {info['name']}")
         print(f"  类型    {', '.join(sorted(t for t in d['targets'] if t))}")
         if re.search(r"miair[-_ ]?new", d["server"], re.I):
-            print("  ↑ 这是我们自己（或旧容器）在广播")
+            print("  ↑ SERVER 头写着 miair-new：这是本项目某个实例在广播（不是你停掉的那份就是别的机器上还有一份）")
         print()
+    print("提示：同一套部署里的两台音箱，UDN 不同但 version 相同；"
+          "如果 version 和你刚构建的那个对不上，说明跑的是另一个旧容器。")
     return 0
 
 
