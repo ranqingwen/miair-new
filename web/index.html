@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>miair-new</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318a058'/%3E%3Cg stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M11 13v6'/%3E%3Cpath d='M16 9.5v13'/%3E%3Cpath d='M21 13v6'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+
+<!-- ======================= 登录 ======================= -->
+<div id="login" class="login-wrap">
+  <form class="login-card" id="login-form" autocomplete="on">
+    <div class="login-logo">
+      <svg class="mark" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#18a058"/><g stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M11 13v6"/><path d="M16 9.5v13"/><path d="M21 13v6"/></g></svg>
+      <b>miair-new</b>
+    </div>
+    <p class="login-sub">小米音箱 AirPlay / DLNA 桥 · 管理后台</p>
+    <label class="field"><span>用户名</span>
+      <input id="login-user" type="text" autocomplete="username" placeholder="编排时设置的用户名" required>
+    </label>
+    <label class="field"><span>密码</span>
+      <input id="login-pass" type="password" autocomplete="current-password" placeholder="登录密码" required>
+    </label>
+    <button class="btn primary block" type="submit" id="login-btn">登录</button>
+    <p class="err-text" id="login-err"></p>
+  </form>
+</div>
+
+<!-- ======================= 主界面 ======================= -->
+<div class="shell" id="shell" hidden>
+  <aside class="sider" id="sider">
+    <div class="logo">
+      <svg class="mark" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#18a058"/><g stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M11 13v6"/><path d="M16 9.5v13"/><path d="M21 13v6"/></g></svg>
+      miair-new
+    </div>
+    <nav class="menu" id="menu">
+      <button data-page="speakers" class="active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="3"/><circle cx="12" cy="15" r="3.2"/><circle cx="12" cy="7.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+        音箱
+      </button>
+      <button data-page="xiaomi">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c.8-3.6 3.9-5.6 7.5-5.6s6.7 2 7.5 5.6"/></svg>
+        小米账号
+      </button>
+      <button data-page="account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 6v6c0 4.4-3.2 7.6-8 9.2C7.2 19.6 4 16.4 4 12V6z"/><path d="M9.4 12.2l1.9 1.9 3.5-3.9"/></svg>
+        账号安全
+      </button>
+      <button data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+        设置
+      </button>
+      <button data-page="system">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.06A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.06A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3.04V3a2 2 0 1 1 4 0v.06A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.06a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.06a1.7 1.7 0 0 0-1.54 1z"/></svg>
+        系统状态
+      </button>
+    </nav>
+    <div class="sider-foot">
+      <span>v0.2.0</span>
+      <span id="foot-host" class="mono"></span>
+    </div>
+  </aside>
+
+  <div class="body">
+    <header class="topbar">
+      <div class="toolbar" style="gap:10px">
+        <button class="btn ghost sm menu-toggle" id="btn-menu">☰</button>
+        <span class="page-title" id="page-title">音箱</span>
+      </div>
+      <div class="top-right">
+        <span class="user-chip" id="who">—</span>
+        <button class="btn ghost sm" id="btn-theme" title="切换主题">◐ 主题</button>
+        <button class="btn ghost sm" id="btn-logout">退出</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- ---------- 音箱 ---------- -->
+      <section class="page" id="page-speakers">
+        <div class="page-head">
+          <div>
+            <h2>音箱</h2>
+            <p>每台音箱同时是一个 AirPlay 接收器和一个 DLNA 播放器；音频会被切成完整 MP3 分片推给它。</p>
+          </div>
+          <div class="toolbar">
+            <span class="hint mono" id="stream-base"></span>
+            <button class="btn sm" id="btn-refresh">刷新</button>
+          </div>
+        </div>
+        <div class="grid" id="speaker-cards"></div>
+
+        <div class="card hoverable" style="margin-top:16px">
+          <div class="card-title">
+            <div>
+              <h3>添加音箱</h3>
+              <p class="sub" id="devices-hint">需要先登录小米账号</p>
+            </div>
+            <button class="btn sm" id="btn-reload-devices">重新读取</button>
+          </div>
+          <div id="device-list"></div>
+        </div>
+      </section>
+
+      <!-- ---------- 小米账号 ---------- -->
+      <section class="page" id="page-xiaomi" hidden>
+        <div class="page-head">
+          <div>
+            <h2>小米账号</h2>
+            <p>用于下发播放指令。扫码登录最省事，凭据只换成本地 token 保存。</p>
+          </div>
+          <span class="tag" id="mi-badge">未登录</span>
+        </div>
+        <div class="grid cols-2">
+          <div class="card hoverable">
+            <div class="card-title"><div><h3>扫码登录</h3><p class="sub">用米家 App 扫一扫，不用把密码存在服务端</p></div></div>
+            <div class="toolbar" style="margin-top:12px">
+              <button class="btn primary" id="btn-qr">获取二维码</button>
+            </div>
+            <div class="qr-box" id="qr-wrap" hidden>
+              <div class="qr-frame">
+                <img id="qr-img" alt="登录二维码">
+                <div class="qr-fallback" id="qr-fallback" hidden>二维码图片加载失败<br>点「获取二维码」重试</div>
+              </div>
+              <div class="qr-info">
+                <div class="step" id="qr-state">正在获取二维码…</div>
+                <div class="step hint">米家 App → 我的 → 右上角扫一扫</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card hoverable">
+            <div class="card-title"><div><h3>账号密码登录</h3><p class="sub">扫码不方便时的备选方式</p></div></div>
+            <form id="mi-form" style="margin-top:12px">
+              <label class="field"><span>小米账号</span><input id="mi-user" type="text" autocomplete="username" placeholder="手机号 / 邮箱 / 小米 ID"></label>
+              <label class="field"><span>密码</span><input id="mi-pass" type="password" autocomplete="current-password" placeholder="小米账号密码"></label>
+              <button class="btn primary block" type="submit" id="mi-btn">登录</button>
+              <p class="err-text" id="mi-err"></p>
+            </form>
+            <div class="divider"></div>
+            <div class="toolbar" style="justify-content:space-between">
+              <span class="hint" id="mi-status">未登录</span>
+              <button class="btn sm danger" id="btn-mi-logout">退出小米账号</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 账号安全 ---------- -->
+      <section class="page" id="page-account" hidden>
+        <div class="page-head">
+          <div>
+            <h2>账号安全</h2>
+            <p>这里的账号密码只用于登录本管理页面，和小米账号无关。</p>
+          </div>
+        </div>
+        <div class="card hoverable" style="max-width:440px">
+          <form id="acct-form">
+            <label class="field"><span>用户名</span><input id="acct-user" type="text" autocomplete="username"></label>
+            <label class="field"><span>当前密码</span><input id="acct-old" type="password" autocomplete="current-password"></label>
+            <label class="field"><span>新密码（至少 6 位）</span><input id="acct-new" type="password" autocomplete="new-password"></label>
+            <button class="btn primary block" type="submit" id="acct-btn">保存</button>
+            <p class="err-text" id="acct-err"></p>
+            <p class="ok-text" id="acct-ok"></p>
+          </form>
+          <p class="hint" style="margin:14px 0 0">改完密码后，其它设备上的登录会立即失效。</p>
+        </div>
+      </section>
+
+      <!-- ---------- 设置 ---------- -->
+      <section class="page" id="page-settings" hidden>
+        <div class="page-head">
+          <div>
+            <h2>设置</h2>
+            <p>这里改的值存在数据库里，重启后仍然有效，并覆盖 compose 里的同名环境变量。</p>
+          </div>
+          <div class="toolbar">
+            <button class="btn sm" id="btn-settings-reset">恢复默认</button>
+            <button class="btn sm primary" id="btn-settings-save">保存</button>
+          </div>
+        </div>
+        <p class="err-text" id="settings-err" style="margin:0 0 10px"></p>
+        <p class="ok-text" id="settings-ok" style="display:block;margin:0 0 10px"></p>
+        <div class="stack" id="settings-groups">
+          <div class="card"><span class="hint">加载中…</span></div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div class="card-title"><div><h3>只读信息</h3><p class="sub">这些值要改就得改编排或重建镜像，不放在网页上冒险</p></div></div>
+          <div class="kv" id="settings-ro"></div>
+        </div>
+      </section>
+
+      <!-- ---------- 系统状态 ---------- -->
+      <section class="page" id="page-system" hidden>
+        <div class="page-head">
+          <div>
+            <h2>系统状态</h2>
+            <p>自检 ffmpeg / shairport-sync 与端口，排障先看这里。</p>
+          </div>
+          <button class="btn sm" id="btn-sys-refresh">重新检测</button>
+        </div>
+        <div class="card hoverable">
+          <div class="kv" id="sys-kv"><span class="k">加载中…</span><span class="v"></span></div>
+          <pre class="logbox" id="sys-notes" hidden></pre>
+        </div>
+
+        <div class="card hoverable" style="margin-top:14px">
+          <div class="card-title">
+            <div>
+              <h3>运行日志</h3>
+              <p class="sub">最近 300 行，重启后清空。开 AirPlay / 投放时看这里最直接</p>
+            </div>
+            <div class="toolbar">
+              <select id="log-level" style="width:110px">
+                <option value="">全部级别</option>
+                <option value="WARNING">只看警告</option>
+                <option value="ERROR">只看错误</option>
+              </select>
+              <button class="btn sm" id="btn-log-refresh">刷新</button>
+            </div>
+          </div>
+          <pre class="logbox tall" id="sys-log">加载中…</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="toast-host"></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>

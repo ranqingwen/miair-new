@@ -1,0 +1,52 @@
+FROM python:3.12-slim
+
+# shairport-sync 的 stdout 后端是可选的编译开关，发行版包不一定带。
+# BUILD_SHAIRPORT=1 时从源码编译（约 2-3 分钟），确保 AirPlay 可用。
+ARG BUILD_SHAIRPORT=0
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/backend \
+    TZ=Asia/Shanghai
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        ca-certificates \
+        tzdata \
+        dbus \
+        avahi-daemon \
+    && if [ "$BUILD_SHAIRPORT" = "1" ]; then \
+        apt-get install -y --no-install-recommends \
+            git build-essential autoconf automake libtool pkg-config \
+            libssl-dev libavahi-client-dev libsoxr-dev libpopt-dev libconfig-dev; \
+        git clone --depth 1 https://github.com/mikebrady/shairport-sync.git /tmp/sps; \
+        cd /tmp/sps && autoreconf -fi \
+        && ./configure --with-stdout --with-avahi --with-ssl=openssl --with-soxr \
+        && make -j"$(nproc)" && make install \
+        && rm -rf /tmp/sps; \
+    else \
+        apt-get install -y --no-install-recommends shairport-sync; \
+    fi \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend ./backend
+COPY web ./web
+COPY tools ./tools
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+RUN mkdir -p /data
+
+VOLUME ["/data"]
+EXPOSE 8090 8091 8200/udp 8200 1900/udp
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
+    CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8090/api/health', timeout=3).read()" || exit 1
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["python", "-m", "app.main"]

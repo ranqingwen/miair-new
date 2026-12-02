@@ -1,0 +1,14 @@
+# 只让镜像拿到运行必需的东西：后端、前端、工具与依赖清单
+data
+data-test
+.env
+.git
+.github
+docs
+tests
+*.md
+
+__pycache__
+**/__pycache__
+*.pyc
+*.log
