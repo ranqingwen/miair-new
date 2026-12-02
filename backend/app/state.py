@@ -102,7 +102,8 @@ class Runtime:
                 log.info("小米账号登录态已恢复")
                 await self.autostart_airplay()
             else:
-                log.info("未发现有效的小米登录态，等待网页登录")
+                log.info("未恢复小米登录态：%s（可在网页「小米账号」里重新扫码）",
+                         self.xiaomi.last_error or "未知原因")
         except Exception as exc:
             log.warning("恢复登录态失败: %s", exc)
 

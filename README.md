@@ -382,6 +382,18 @@ AirPlay 正常，这是判定窗口（默认 2s）+ 指令往返；觉得久可�
 **为什么第一次启动就报错退出**
 日志里会说清楚了：`还没有管理员账号，必须先设置：MIAIR_ADMIN_USER / MIAIR_ADMIN_PASSWORD`。填进 `.env` 再 `up -d` 即可。账号建好之后这两项可以删掉。
 
+**扫码成功了，网页却提示「换取播放凭据失败」**
+二维码确认只代表小米那边认了人，之后还要拿 `passToken` 去换一张 `micoapi` 的 `serviceToken`、再拉一次设备列表。这一步失败时，网页会把小米返回的原因一并显示出来（形如 `serviceLogin 被拒（code=70016，登录验证失败）`），不是笼统的「失败」。对照着看：
+
+| 提示 | 原因 | 怎么办 |
+| --- | --- | --- |
+| `code=70016` / `code=70014` | passToken 已失效，或这次登录被风控拦了 | 重新获取二维码再扫一次；同账号别在多台机器上反复扫码 |
+| `serviceLogin HTTP 5xx` / `请求 account.xiaomi.com 失败` | 容器出不了网，或 DNS 不通 | 进容器 `curl -sI https://account.xiaomi.com` 试一下，检查 1Panel 的出站规则 |
+| `小米没有下发 serviceToken` | 换票第二步被拒（设备指纹/会话过期） | 重新扫码；仍不行就把 `data/mi.token` 删掉重来 |
+| `获取设备列表失败 / 超时` | 换票成功，但连不上 `api2.mina.mi.com` | 放行出站 443；换网络后重启容器 |
+
+扫码成功后凭据会存进 `data/mi.token`（含 `deviceId` / `userId` / `passToken` / `micoapi` 的 `[ssecurity, serviceToken]`），容器重启会直接复用；`serviceToken` 过期时会自动用 `passToken` 再换一次，不用重新扫码。
+
 **改了 `.env` 里的密码，为什么登录还是旧的**
 环境变量只在**建库那一次**起作用，之后以 `data/miair.db` 里的为准——这是有意的，否则每次改配置都可能把你锁在外面。改密码请用网页「账号安全」。
 
@@ -422,6 +434,7 @@ python tests/test_pause.py          # 暂停判定 / 停止 / 续播段裁剪
 python tests/test_pause_native.py   # 原生暂停 / 原位续播 / 固件不认 pause 时降级
 python tests/test_interrupt.py      # 被打断续播：状态判定 / 重试 / 放弃 / 反压 / 不抢用户暂停
 python tests/test_settings.py       # 网页设置层：校验 / 覆盖环境变量 / 每台音箱开关落库与广播
+python tests/test_login_token.py    # 扫码换票：clientSign 拼装 / 错误码文案 / serviceToken 刷新与落盘
 python tests/test_dlna_e2e.py       # 需 ffmpeg：真拉流→编码→切段→假音箱真的来 GET→暂停/Seek/Stop
 python tests/test_e2e_encoder.py    # 需 ffmpeg：喂 PCM 出段，校验时长与合规
 python tests/shot_states.py         # 需 playwright：截四种状态 + 亮暗主题到 tests/.shots
@@ -444,7 +457,7 @@ backend/app/
   sources/
     airplay.py    shairport-sync 适配
     dlna/         ssdp(发现) / descriptions(描述与 SOAP) / renderer(状态机) / manager(宿主)
-  xiaomi/         client(播放控制) / qr(扫码登录)
+  xiaomi/         client(播放控制) / qr(扫码登录) / token(passToken 换 serviceToken)
 web/              单页前端（原生 JS，无构建）
 docker/           entrypoint（dbus + avahi）
 tools/            probe_xiaomi_player.py：验证音箱是否支持入队播放

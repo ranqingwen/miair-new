@@ -50,6 +50,7 @@ class QRSession:
         self.created_at = time.time()
         self.pass_token = ""
         self.user_id = ""
+        self.c_user_id = ""
         self._session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
 
     async def fetch_code(self) -> dict | None:
@@ -136,11 +137,13 @@ class QRSession:
             return {"state": WAITING, "message": "已扫码，请在手机上确认"}
 
         self.pass_token, self.user_id, self.state = pass_token, user_id, CONFIRMED
+        # cUserId 是换 serviceToken 时小米要看的另一个 cookie，有就带上
+        self.c_user_id = _s(data, "cUserId")
         return {"state": CONFIRMED, "message": "登录成功", "user_id": user_id}
 
     def token_blob(self) -> dict:
         return {"deviceId": self.device_id, "userId": self.user_id,
-                "passToken": self.pass_token}
+                "passToken": self.pass_token, "cUserId": self.c_user_id}
 
     async def close(self) -> None:
         try:

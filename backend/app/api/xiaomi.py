@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -91,11 +90,15 @@ async def qr_poll(body: QRPoll, request: Request, user: dict = Depends(require_u
     result = await session.poll()
     if result.get("state") == "confirmed":
         blob = session.token_blob()
-        rt.xiaomi.token_path.write_text(json.dumps(blob, indent=2), encoding="utf-8")
         await rt.qr.finish(body.sid)
-        ok = await rt.xiaomi.login_from_token()
-        if not ok:
-            raise HTTPException(status_code=400, detail="扫码成功，但换取播放凭证失败，请重试")
+        try:
+            await rt.xiaomi.adopt_token(blob)
+        except XiaomiError as exc:
+            log.warning("扫码成功但换取播放凭据失败: %s", exc)
+            raise HTTPException(status_code=400, detail=f"扫码成功，但换取播放凭据失败：{exc}")
+        except Exception as exc:
+            log.exception("扫码后登录异常")
+            raise HTTPException(status_code=500, detail=f"扫码后登录异常：{exc}")
     elif result.get("state") in ("expired", "failed"):
         await rt.qr.finish(body.sid)
     return result

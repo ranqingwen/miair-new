@@ -7,13 +7,17 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
+import secrets
 import time
 from pathlib import Path
 from typing import Any
 
 import aiohttp
+
+from .token import TokenError, exchange_service_token
 
 log = logging.getLogger("miair.xiaomi")
 
@@ -35,6 +39,7 @@ class XiaomiClient:
         self.mina: Any = None
         self.user_id: str = ""
         self.nickname: str = ""
+        self.last_error: str = ""
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------ 生命周期
@@ -61,7 +66,10 @@ class XiaomiClient:
     async def login_password(self, username: str, password: str) -> None:
         async with self._lock:
             account = await self._build_account(username, password)
-            ok = await account.login("micoapi")
+            try:
+                ok = await account.login("micoapi")
+            except Exception as exc:
+                raise XiaomiError(f"小米登录异常：{exc}")
             if not ok:
                 raise XiaomiError("小米登录失败：账号或密码不正确，或触发了安全验证")
             self._account = account
@@ -73,22 +81,96 @@ class XiaomiClient:
 
         return MiNAService(account)
 
+    # ------------------------------------------------ token 文件
+    def _read_token(self) -> dict:
+        try:
+            data = json.loads(self.token_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except Exception as exc:
+            log.warning("读取 %s 失败: %s", self.token_path, exc)
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _write_token(self, blob: dict) -> None:
+        """先写临时文件再 rename：容错半截 JSON，也避开并发读到写了一半的文件。"""
+        self.token_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.token_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(blob, indent=2), encoding="utf-8")
+        tmp.replace(self.token_path)
+
+    async def adopt_token(self, blob: dict) -> None:
+        """网页扫码确认后调用：落盘 → 换 serviceToken → 立刻验一次设备列表。"""
+        token = self._read_token()
+        token.update({k: v for k, v in blob.items() if v})
+        token.setdefault("deviceId", secrets.token_hex(16))
+        self._write_token(token)
+        if not await self.login_from_token():
+            raise XiaomiError(self.last_error or "登录态无效")
+
+    async def _ensure_service_token(self, token: dict, force: bool = False) -> dict:
+        """token 里没有 micoapi（或强制刷新）时，用 passToken 换一张。"""
+        if token.get("micoapi") and not force:
+            return token
+        assert self._session is not None
+        info = await exchange_service_token(
+            self._session,
+            pass_token=str(token.get("passToken") or ""),
+            user_id=str(token.get("userId") or ""),
+            device_id=str(token.get("deviceId") or ""),
+            c_user_id=str(token.get("cUserId") or ""),
+        )
+        token["micoapi"] = [info["ssecurity"], info["serviceToken"]]
+        if info.get("userId"):
+            token["userId"] = info["userId"]
+        self._write_token(token)
+        return token
+
     async def login_from_token(self) -> bool:
-        """服务重启后复用 /data/mi.token 里的 passToken 换 serviceToken。"""
-        if not self.token_path.exists():
+        """服务重启 / 扫码确认后复用 /data/mi.token。
+
+        不再走 miservice 的 login()：它失败时会把 token 文件删掉，而且只回一个
+        False，网页上只能看到「换取凭据失败」。改成自己换票（见 token.py），
+        miservice 只负责发 MiNA 请求。
+        """
+        self.last_error = ""
+        token = self._read_token()
+        if not token:
+            self.last_error = "没有登录凭据（data/mi.token 不存在）"
             return False
+        if not token.get("passToken"):
+            self.last_error = "登录凭据不完整：缺少 passToken"
+            return False
+        if not token.get("deviceId"):
+            token["deviceId"] = secrets.token_hex(16)
+            self._write_token(token)
+
         async with self._lock:
-            account = await self._build_account()
-            ok = await account.login("micoapi")
-            if not ok:
-                log.warning("缓存的登录态已失效，需要重新登录")
+            try:
+                token = await self._ensure_service_token(token)
+            except TokenError as exc:
+                self.last_error = f"passToken 换 serviceToken 失败：{exc}"
+                log.warning(self.last_error)
                 return False
-            self._account = account
-            self.mina = self._service(account)
+
+            self._account = await self._build_account()
+            self.mina = self._service(self._account)
             try:
                 await self._after_login()
-            except XiaomiError:
-                return False
+            except Exception as exc:
+                # serviceToken 有有效期，过期时 device_list 会 401：再换一次票重试
+                log.info("用缓存 token 取设备失败（%s），刷新 serviceToken 后重试", exc)
+                try:
+                    token = await self._ensure_service_token(token, force=True)
+                    self._account = await self._build_account()
+                    self.mina = self._service(self._account)
+                    await self._after_login()
+                except Exception as exc2:
+                    self.last_error = f"{exc}；刷新 serviceToken 后仍失败：{exc2}"
+                    self.mina = None
+                    log.warning(self.last_error)
+                    return False
+            self.user_id = str(token.get("userId") or self.user_id)
             return True
 
     async def _after_login(self) -> None:
