@@ -6,9 +6,12 @@ services:
     build:
       context: .
       args:
-        # 1 = 构建时从源码编译 shairport-sync（确保带 stdout 后端，多花 2~3 分钟）。
-        # 发行版包不一定带这个后端；起不来的话「系统状态」页会直接标红告诉你。
-        BUILD_SHAIRPORT: ${BUILD_SHAIRPORT:-0}
+        # 默认从源码编译 shairport-sync（多花 2~3 分钟），换来三样东西：
+        # 1) 确保 stdout 后端存在（发行版包不一定带）
+        # 2) 型号补丁：AirPlay 广播报音箱真实型号（Xiaomi L15A），不再是 ShairportSync
+        # 3) 内置 mDNS 兜底：容器里 avahi 起不来时自动退回内置实现，AirPlay 仍能广播
+        # 想省时间用回发行版包：.env 里写 BUILD_SHAIRPORT=0
+        BUILD_SHAIRPORT: ${BUILD_SHAIRPORT:-1}
     image: miair-new:latest
     container_name: miair-new
     restart: unless-stopped
