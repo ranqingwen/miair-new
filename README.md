@@ -166,9 +166,9 @@ Docker 的 bridge 默认不转发组播，也不做 mDNS 反射，所以 Linux /
 | `MIAIR_SHAIRPORT_BIN` | `shairport-sync` | shairport-sync 可执行文件路径 |
 | `MIAIR_DLNA` | `1` | 是否启用 DLNA DMR |
 | `MIAIR_DLNA_NAME_SUFFIX` | 空 | DLNA 名字后缀。留空 = 与 AirPlay 同名（MA 里合成一台）；填 `DLNA` = 名字变成「客厅音响 DLNA」并且**换新 UDN**，控制点里是独立的一台 |
-| `MIAIR_MDNS` | `1` | 容器内起 dbus + avahi（AirPlay 广播依赖）；宿主已跑 avahi 时设 `0` |
+| `MIAIR_MDNS` | `1` | 容器内起 dbus + avahi（AirPlay 广播依赖）。宿主已跑 avahi 时，把 `/run/dbus` 挂进容器让它复用宿主的 avahi，或 `BUILD_SHAIRPORT=1` 用镜像内置 mDNS |
 | `MIAIR_SECRET` | 自动生成 | 会话签名密钥，留空则首次启动写入 `./data/secret` |
-| `BUILD_SHAIRPORT` | `0` | 置 `1` 则构建时从源码编译 shairport-sync（确保带 stdout 后端） |
+| `BUILD_SHAIRPORT` | `0` | 置 `1` 则构建时从源码编译 shairport-sync（带 stdout 后端 + 型号补丁 + 内置 mDNS 兜底） |
 
 ### 网页里的配置项
 
@@ -379,8 +379,53 @@ docker compose up -d
 - 用 apt 包（`BUILD_SHAIRPORT=0`）时这行补丁不生效，型号仍是 `ShairportSync`，其它功能不受影响
 - 换完镜像后，MA 里那条是旧记录，删掉重新搜一次才会显示新型号
 
-**AirPlay 设备时有时无 / 反复断开**
-看日志有没有「shairport-sync 输出已结束，N 秒后重启接收器」。反复出现说明该版本的 stdout 后端在会话结束时关了管道；项目会自动重启，但连续多次就换源码编译版（`BUILD_SHAIRPORT=1`），并确认容器内 avahi 起来了（`MIAIR_MDNS=1`）。
+**AirPlay 搜不到：日志里「启动 AirPlay 接收器」后紧接「输出已结束」，一两秒一轮**
+
+```text
+[entrypoint] avahi-daemon 未启动（宿主可能已有 mDNS 服务），继续
+INFO  miair.airplay: 启动 AirPlay 接收器: /usr/bin/shairport-sync -o stdout -a 客厅音响 --port 7100
+WARN  miair.airplay: shairport-sync 输出已结束，1s 后重启接收器（第 1 次）
+```
+
+这说明 shairport-sync 进程刚起来就退了，不是网络问题。当前版本（0.2.0）起，日志会紧接着打出**退出码、它最后说的话、以及该去改什么**：
+
+```text
+WARN miair.airplay: shairport-sync 启动后 0.3s 就退出（退出码 1）
+WARN miair.airplay: shairport-sync 最后的输出：Fatal error: Could not bind to port 7100 | ...
+WARN miair.airplay: 可能的原因：端口被别的进程占着：多半还有另一份 miair-new 在跑
+```
+
+按报错对号入座：
+
+| 日志关键字 | 原因 | 处理 |
+| --- | --- | --- |
+| `Address already in use` / `Could not bind` | 7100 起被占：还有另一份实例（旧目录起的容器、NAS 上那份） | `docker ps -a --filter name=miair` 看有没有两个，`docker compose ls -a` 看有几个项目，把多余的 `down` 掉 |
+| `avahi` / `dbus` / `mDNS` / `Could not establish mDNS advertisement` | 容器里 mDNS 没起来，设备广播不出去 | 确认 `MIAIR_MDNS=1`；宿主已跑 avahi 时把宿主 `/run/dbus` 挂进容器；或直接 `BUILD_SHAIRPORT=1` 重建（见下） |
+| `Invalid output` / `output device` | 这个 shairport-sync 没编译 stdout 后端（发行版包常见） | `BUILD_SHAIRPORT=1` 重建镜像 |
+| 什么都没有就退出 | 二进制跑不起来（缺库 / 架构不符） | 「系统状态」页会直接写「shairport-sync 无法运行（退出码 …）」 |
+
+手动看一遍最直接（前台运行，报错原样打印）：
+
+```bash
+docker compose exec miair-new shairport-sync -o stdout -a 测试 --port 7199 -v
+```
+
+重建时**加一个参数**就同时解决 mDNS 和型号两件事：
+
+```yaml
+build:
+  context: .
+  args:
+    BUILD_SHAIRPORT: "1"
+```
+
+源码版编译了 `avahi` + 内置 `tinysvcmdns` 两个 mDNS 后端：容器里 avahi 起不来（宿主占了 5353、dbus 不通）时 shairport 会自动退回内置 mDNS，AirPlay 照样能广播，不再依赖 `/run/dbus`。
+
+另外重启退避改成了 1→2→4→8→16→32→60 秒封顶（以前封顶 10 秒，起不来时每分钟刷 6 行），真的投屏成功一次就清零重新计。系统状态页也会把每台接收器的最近一次错误列出来，不用再翻容器日志。
+
+**AirPlay 设备时有时无 / 投完一首就断**
+如果日志里是「输出已结束」**但紧接着就重启成功、还能继续投**，那是 stdout 后端在会话结束时关了管道，属于正常现象，项目会自动拉起来。只有连续多次、每次都活不过两秒，才按上面那张表查。
+
 
 **DLNA 里看不到设备**
 

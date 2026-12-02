@@ -65,13 +65,18 @@ services:
       MIAIR_SHAIRPORT_BIN: ${MIAIR_SHAIRPORT_BIN:-shairport-sync}
       MIAIR_DLNA: ${MIAIR_DLNA:-1}
       MIAIR_DLNA_NAME_SUFFIX: ${MIAIR_DLNA_NAME_SUFFIX:-}  # 控制点里显示的名字后缀
-      MIAIR_MDNS: ${MIAIR_MDNS:-1}                          # 容器内起 avahi/dbus，宿主已有时设 0
+      MIAIR_MDNS: ${MIAIR_MDNS:-1}                          # 容器内起 dbus+avahi（AirPlay 广播要它）；宿主已跑 avahi 见下面 volumes 的说明
 
       TZ: ${TZ:-Asia/Shanghai}
 
     volumes:
       # 数据库、小米登录态、签名密钥、临时分段全在这里；备份它就等于备份全部状态。
       - ./data:/data
+      # 宿主自己已经在跑 avahi（群晖、OpenWrt、装了 avahi-daemon 的发行版）时：
+      # 容器内的 avahi 抢不到 5353，shairport 会连不上 mDNS 而反复重启。
+      # 把宿主的 D-Bus 挂进来，容器里的 shairport 直接复用宿主的 avahi：
+      # - /run/dbus:/run/dbus
+      # （另一种办法是 BUILD_SHAIRPORT=1 重建，镜像里带内置 mDNS 兜底）
 
     logging:
       driver: json-file

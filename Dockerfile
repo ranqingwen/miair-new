@@ -5,6 +5,8 @@ FROM python:3.12-slim
 # 同时给源码打一行补丁，让广播的型号（AirPlay TXT 的 am= 和 /info 的 model）
 # 改从环境变量 SHAIRPORT_MODEL 取 —— 上游把 config.model 写死成 "ShairportSync"，
 # 没有配置项，不打这行补丁控制点里就只能看到 "ShairportSync" 而不是音箱真实型号。
+# 同时开 avahi 与 tinysvcmdns 两个 mDNS 后端：容器里 avahi 起不来（宿主已占用
+# 5353、dbus 不通）时，shairport 会自动退回内置 mDNS，AirPlay 仍然能广播。
 ARG BUILD_SHAIRPORT=0
 
 ENV PYTHONUNBUFFERED=1 \
@@ -27,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         grep -q 'SHAIRPORT_MODEL' /tmp/sps/shairport.c \
           || echo "[build] 警告：型号补丁没打上，AirPlay 型号将显示默认的 ShairportSync"; \
         cd /tmp/sps && autoreconf -fi \
-        && ./configure --with-stdout --with-avahi --with-ssl=openssl --with-soxr \
+        && ./configure --with-stdout --with-avahi --with-tinysvcmdns --with-ssl=openssl --with-soxr \
         && make -j"$(nproc)" && make install \
         && rm -rf /tmp/sps; \
     else \

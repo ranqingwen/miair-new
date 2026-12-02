@@ -880,6 +880,14 @@ async function loadSystem() {
     const notes = [];
     if (!s.ffmpeg.found) notes.push("· 找不到 ffmpeg：所有播放都会失败，容器镜像里应自带。");
     if (s.airplay.hint) notes.push(`· ${s.airplay.hint}`);
+    // shairport 反复重启时，把后端记下的真正原因带出来（端口被占 / avahi 没起 / 缺 stdout）
+    const apErrs = [];
+    (s.airplay.receivers || []).forEach((r) => {
+      if (r && r.error && !apErrs.some((x) => x.error === r.error)) {
+        apErrs.push({ name: r.name, error: r.error });
+      }
+    });
+    apErrs.forEach((x) => notes.push(`· AirPlay「${x.name}」异常：${x.error}`));
     if (!s.airplay.stdout_backend && s.airplay.found) {
       notes.push("· 现在没有可用的 AirPlay 通道，只能用网页「播放」推直链。");
     }

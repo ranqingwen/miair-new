@@ -12,12 +12,13 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.sources.airplay import AirPlayReceiver  # noqa: E402
+from app.sources.airplay import AirPlayReceiver, _explain  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -66,6 +67,36 @@ def main() -> int:
     check("data/shairport.args 的额外参数照旧追加",
           extra[-2:] == ["-w", "--statistics"], str(extra))
     (tmp / "shairport.args").unlink(missing_ok=True)
+
+    # ---- 起不来时说人话（报错以前全在 debug 级，容器日志里只看得到「输出已结束」） ----
+    check("端口被占 → 指向重复实例",
+          "端口" in _explain(["Fatal error: Could not bind to port 5200: Address already in use"]),
+          _explain(["Could not bind to port 5200: Address already in use"]))
+    check("avahi 连不上 → 指向 mDNS",
+          "mDNS" in _explain(["couldn't create avahi client: Daemon not running"]),
+          _explain(["couldn't create avahi client: Daemon not running"]))
+    check("缺 stdout 后端 → 指向重建镜像",
+          "stdout" in _explain(["Invalid output device \"stdout\""]),
+          _explain(["Invalid output device \"stdout\""]))
+    check("正常输出不瞎猜", _explain(["player started", "player stopped"]) == "",
+          _explain(["player started", "player stopped"]))
+
+    rec._stderr.extend(["Fatal error: Could not bind to port 5200",
+                        "bind() failed: Address already in use"])
+    rec._spawned_at = time.monotonic() - 0.3
+    rec._note_exit(SimpleNamespace(returncode=1))
+    check("退出原因写进 status（退出码 + 最后一行 + 该改什么）",
+          "退出码 1" in rec.error and "端口" in rec.error, rec.error)
+    check("刚起就挂，退避从 1 秒开始", rec._backoff() == 1.0, str(rec._backoff()))
+    rec._restarts = 7
+    check("连续失败退避封顶 60 秒（以前 10 秒，每分钟刷 6 行日志）",
+          rec._backoff() == 60.0, str(rec._backoff()))
+
+    # 稳定跑过一分钟再退出，属于正常收尾，退避计数要归零
+    rec._restarts = 5
+    rec._spawned_at = time.monotonic() - 61
+    rec._note_exit(SimpleNamespace(returncode=0))
+    check("跑满一分钟后退避清零", rec._restarts == 0, str(rec._restarts))
 
     shutil.rmtree(tmp, ignore_errors=True)
     print("\n" + "=" * 42)

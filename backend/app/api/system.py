@@ -53,6 +53,7 @@ async def system_info(request: Request, user: dict = Depends(require_user)):
                 else "shairport-sync 缺少 stdout 后端，用 BUILD_SHAIRPORT=1 重建镜像"
             ),
             "running": len(rt.airplay.status_list()),
+            "receivers": rt.airplay.status_list(),
         },
         "xiaomi": {"logged_in": rt.xiaomi.logged_in, "has_token": rt.xiaomi.token_path.exists()},
         "dlna": (rt.dlna.status() if rt.dlna else {
